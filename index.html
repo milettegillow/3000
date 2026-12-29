@@ -22,15 +22,17 @@
 
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317251c'/%3E%3Cpath d='M25 6C13 6 7 12 7 19c0 2 .6 3.7 1.5 5C17 25 25 19 25 6z' fill='%23f3c14b'/%3E%3Cpath d='M6 27C9 20 14 15 20 11' fill='none' stroke='%2317251c' stroke-width='1.6'/%3E%3Cpath d='M6 27l2.6-4.5' fill='none' stroke='%23f3c14b' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 
-<link rel="preload" as="image" href="images/london-scifi.jpg" fetchpriority="high">
-<link rel="preload" as="image" href="images/london-day.jpg" fetchpriority="high">
+<link rel="preload" as="fetch" href="pictures/scifi.jpg" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display&amp;display=swap">
 <link rel="stylesheet" href="style.css">
 
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
 <script type="module" src="main.js"></script>
@@ -45,7 +47,10 @@
     <button type="button" data-time="sunset" aria-pressed="false">Sunset</button>
     <button type="button" data-time="night" aria-pressed="false">Night</button>
   </div>
+  <p id="prompt" aria-hidden="true"></p>
+  <div id="note" role="note" tabindex="-1" inert><p id="note-text"></p></div>
   <p id="announce" aria-live="polite"></p>
+  <div id="list"></div>
 </main>
 </body>
 </html>

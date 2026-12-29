@@ -4,7 +4,13 @@ My vision of London in the year 3000, live at [3000.milettegillow.com](https://3
 
 Plain HTML, CSS and JavaScript modules with no build step. To run it, serve this folder (`python3 -m http.server`) and open the address it prints.
 
-- `scenes.js` lists the scenes. Add one there to add a place to zoom into.
-- `main.js` handles the visitor: the opening, the toggle, zooming and panning.
-- `stage.js` draws the pictures, the burn and the mist.
-- `images/` holds the renders. Swap any file for a sharper 16:9 version with the same name.
+Each place is a 360° picture rendered in Blender, with 3D models moving inside it.
+
+- `scenes.js` holds every place and all the writing. Edit the notes here.
+- `main.js` handles the visitor: the opening, looking around, zooming, the toggle and the notes.
+- `stage.js` draws the pictures, the models, the burn and the mist.
+- `actors.js` makes everything that moves.
+- `pictures/` holds the 360° renders. `-large` versions load once you arrive somewhere.
+- `maps/` records how far away everything in each picture is, and which parts can be touched.
+- `models/` holds the people, boats, cars, fireflies and other moving things.
+- `images/` holds the first flat renders. Two are still used: for the link preview, and for browsers without 3D.

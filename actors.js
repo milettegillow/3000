@@ -1,0 +1,413 @@
+// Everything that moves. Each scene gets a troupe: a group of models and a function that
+// puts them where they should be at a given moment.
+//
+// Nothing here is a recorded loop. Every figure repeats its own small action at its own
+// pace, so the scene as a whole never lines up the same way twice.
+
+import { HIDDEN } from './stage.js';
+
+const TAU = Math.PI * 2;
+const { sin, cos, abs, floor, atan2, hypot, max, min, PI } = Math;
+const rad = d => d * PI / 180;
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, v) => { const t = min(1, max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const wrap = (v, n) => ((v % n) + n) % n;
+
+// repeatable randomness, so the same people are always in the same places
+function dice(seed) {
+  let s = seed;
+  return (a = 0, b = 1) => { s = (s * 16807) % 2147483647; return a + (b - a) * (s / 2147483647); };
+}
+
+const LIGHTS = {
+  scifi: { day: { sun: [-52, 32], sunColour: [1.15, 1.08, 1.0], sky: [0.42, 0.55, 0.72], ground: [0.20, 0.23, 0.27] }, haze: { haze: [0.55, 0.66, 0.76], hazeFrom: 600, hazeTo: 5200, hazeMost: 0.62 } },
+  london: {
+    day: { sun: [-62, 36], sunColour: [1.25, 1.05, 0.78], sky: [0.42, 0.52, 0.62], ground: [0.22, 0.24, 0.16] },
+    sunset: { sun: [120, 14], sunColour: [1.35, 0.62, 0.26], sky: [0.42, 0.26, 0.32], ground: [0.20, 0.11, 0.09] },
+    night: { sun: [-70, 42], sunColour: [0.05, 0.07, 0.11], sky: [0.035, 0.05, 0.10], ground: [0.015, 0.018, 0.03] },
+    haze: { haze: [0.62, 0.74, 0.86], hazeFrom: 600, hazeTo: 5500, hazeMost: 0.42 },
+  },
+  canal: { day: { sun: [-128, 40], sunColour: [1.25, 1.06, 0.76], sky: [0.40, 0.48, 0.56], ground: [0.26, 0.21, 0.15] }, haze: { haze: [0.60, 0.72, 0.80], hazeFrom: 70, hazeTo: 900, hazeMost: 0.55 } },
+  home: {
+    day: { sun: [52, 37], sunColour: [0.55, 0.43, 0.27], sky: [0.72, 0.60, 0.44], ground: [0.36, 0.23, 0.12] },
+    night: { sun: [52, 60], sunColour: [0.24, 0.15, 0.07], sky: [0.36, 0.24, 0.13], ground: [0.20, 0.12, 0.06] },
+  },
+  hospital: { day: { sun: [-48, 62], sunColour: [0.75, 0.66, 0.50], sky: [0.62, 0.64, 0.60], ground: [0.36, 0.32, 0.25] } },
+  surgeons: { day: { sun: [-48, 62], sunColour: [0.9, 0.8, 0.62], sky: [0.62, 0.64, 0.60], ground: [0.20, 0.34, 0.12] } },
+};
+
+export async function makeTroupe(stage, scene) {
+  const { THREE } = stage;
+  const box = await stage.models;
+  const lights = LIGHTS[scene.id];
+  const light = stage.makeLight({ facing: scene.camera.facing, ...lights.day, ...lights.haze });
+  const root = new THREE.Scene();
+  const [cx, cy, cz] = scene.camera.at;
+  const hot = {};                               // glow, by touch name
+  const hits = [];                              // round targets for the pointer
+  const steps = [];
+  const heat = id => (hot[id] ??= { id, value: { value: 0 } });
+
+  // a copy of a model; its jointed parts are reachable as model.parts.armL and so on
+  const get = (name, touch) => {
+    const from = box.getObjectByName(name);
+    const o = from.clone(true);
+    o.parts = {};
+    o.traverse(c => { if (c.name.startsWith(name + '_')) o.parts[c.name.slice(name.length + 1)] = c; });
+    o.rotation.order = 'YXZ';
+    stage.dress(o, light, touch && heat(touch));
+    root.add(o);
+    return o;
+  };
+  const put = (o, x, y, z, heading = 0) => { o.position.set(x - cx, z - cz, -(y - cy)); o.rotation.y = heading; };
+  const target = (id, o, r, lift = 0) => hits.push({ id, o, r, lift });
+  const shadow = (o, w, l, dark = 0.5) => { const s = stage.makeShadow(light, dark); s.scale.set(l, 1, w); s.position.y = 0.015; o.add(s); return s; };
+
+  // ---- people
+
+  // breathing, swaying, looking about; walk is 0 to 1
+  function live(p, t, walk, seed) {
+    const a = p.parts, step = t * 5.2 + seed * 9;
+    const idle = 1 - walk;
+    a.body.rotation.x = 0.018 * sin(t * 0.7 + seed) * idle + 0.03 * sin(step) * walk;
+    a.body.rotation.z = 0.012 * sin(t * 0.43 + seed * 3) * idle;
+    a.body.position.y = 0.018 * abs(sin(step)) * walk;
+    a.head.rotation.y = 0.32 * sin(t * 0.31 + seed * 5) * sin(t * 0.13 + seed) ;
+    a.head.rotation.z = 0.05 * sin(t * 0.37 + seed * 2);
+    a.head.position.y = 1.49 + 0.018 * abs(sin(step)) * walk;
+    a.armL.rotation.z = 0.05 + 0.30 * sin(step) * walk + 0.05 * sin(t * 0.8 + seed) * idle;
+    a.armR.rotation.z = 0.05 - 0.30 * sin(step) * walk + 0.05 * sin(t * 0.67 + seed * 2) * idle;
+  }
+  const person = (i, height = 1) => { const p = get(`person${i % 8}`); p.scale.setScalar(height); shadow(p, 0.62, 0.62); return p; };
+
+  // someone who walks between two points, pauses, and comes back
+  function stroller(i, a, b, pace, seed, height = 1, z = () => 0) {
+    const p = person(i, height), long = hypot(b[0] - a[0], b[1] - a[1]), rest = 3 + 5 * (seed % 1), go = long / pace, all = 2 * (go + rest);
+    const there = atan2(b[1] - a[1], b[0] - a[0]);
+    steps.push(t => {
+      const u = wrap(t + seed * 37, all), back = u > go + rest, v = back ? u - go - rest : u, k = min(1, v / go);
+      const s = smooth(0, 1, k) * 0.12 + k * 0.88, f = back ? 1 - s : s;
+      // turns round while resting, never while walking
+      const turn = smooth(go + rest * 0.35, go + rest * 0.75, v), h = there + (back ? PI : 0) + turn * PI;
+      const x = mix(a[0], b[0], f), y = mix(a[1], b[1], f);
+      put(p, x, y, z(x, y), h);
+      live(p, t, v < go ? smooth(0, 0.8, v) * (1 - smooth(go - 0.8, go, v)) : 0, seed);
+    });
+    return p;
+  }
+
+  // ---- fireflies
+
+  function flutter(f, t, seed) {
+    const w = 0.75 * sin(t * 46 + seed * 20);
+    f.parts.wingL.rotation.x = -w;
+    f.parts.wingR.rotation.x = w;
+  }
+  function wanderers(n, x, y, z, size, seed, touch) {
+    const d = dice(seed);
+    for (let i = 0; i < n; i++) {
+      const f = get('firefly', touch), s = d(0, 100), c = [d(...x), d(...y), d(...z)], r = [d(0.3, 1.1), d(0.3, 1.1), d(0.1, 0.4)], v = [d(0.16, 0.34), d(0.16, 0.34), d(0.3, 0.6)];
+      f.scale.setScalar(size * d(0.8, 1.2));
+      const at = (t, k) => c[k] + r[k] * sin(t * v[k] + s * (k + 1)) + 0.25 * r[k] * sin(t * v[k] * 2.7 + s);
+      steps.push(t => {
+        const px = at(t, 0), py = at(t, 1);
+        put(f, px, py, at(t, 2), atan2(at(t + 0.05, 1) - py, at(t + 0.05, 0) - px));
+        flutter(f, t, s);
+      });
+      if (touch) target(touch, f, 0.09);
+    }
+  }
+  // fireflies holding something by its rim, facing inwards
+  function carriers(thing, n, r, lift, size, touch) {
+    const g = new THREE.Group(), load = get(thing, touch), crew = [];
+    root.add(g); g.add(load);
+    for (let i = 0; i < n; i++) {
+      const a = TAU * i / n + 0.4, f = get('firefly', touch);
+      f.scale.setScalar(size);
+      f.position.set(cos(a) * (r + 0.019 * size), lift + 0.0165 * size, -sin(a) * (r + 0.019 * size));
+      f.rotation.y = a + PI;
+      g.add(f); crew.push(f);
+    }
+    if (touch) target(touch, g, r + 0.08, 0.03);
+    return { g, bob(t, seed) { crew.forEach((f, i) => { flutter(f, t, seed + i * 0.37); f.position.y = lift + 0.0165 * size + 0.0015 * sin(t * 2.3 + i * 2 + seed); }); } };
+  }
+  // carries a thing from one place to another, sets it down, waits, and takes it back
+  function delivery(c, from, to, high, lengths, seed) {
+    const [go, wait, back, rest] = lengths, all = go + wait + back + rest;
+    steps.push(t => {
+      const u = wrap(t + seed, all);
+      let k = u < go ? u / go : u < go + wait ? 1 : u < go + wait + back ? 1 - (u - go - wait) / back : 0;
+      k = k * k * (3 - 2 * k);
+      const up = sin(PI * k), hover = smooth(0, 0.08, k) * (1 - smooth(0.93, 1, k));
+      const x = mix(from[0], to[0], k) + 0.10 * up * sin(t * 0.6 + seed), y = mix(from[1], to[1], k) + 0.16 * up * sin(PI * 2 * k + seed);
+      put(c.g, x, y, mix(from[2], to[2], k) + high * up + 0.012 * sin(t * 1.9 + seed) * hover, 0.5 * sin(t * 0.21 + seed) * hover);
+      c.g.rotation.z = 0.06 * sin(t * 1.1 + seed) * hover;
+      c.g.rotation.x = 0.05 * sin(t * 1.4 + seed * 2) * hover;
+      c.bob(t, seed);
+    });
+  }
+
+  // ---- effects drawn with shaders
+
+  const effect = (geometry, fragment, extra = {}, more = {}, vertex = '') => {
+    const m = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { ...light, uTime: { value: 0 }, ...extra }, ...more,
+      vertexShader: `out vec3 vPlace, vNormal, vLocal; uniform float uTime;
+        ${vertex || 'vec3 bend(vec3 p) { return p; }'}
+        void main() { vec3 q = bend(position); vec4 p = modelMatrix * vec4(q, 1.0); vPlace = p.xyz; vLocal = position; vNormal = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * p; }`,
+      fragmentShader: `precision highp float; in vec3 vPlace, vNormal, vLocal; out vec4 outColour; uniform float uTime; ${HIDDEN}
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+        ${fragment}`,
+    }));
+    m.renderOrder = 2;
+    steps.push(t => { m.material.uniforms.uTime.value = t % 3600; });
+    root.add(m);
+    return m;
+  };
+
+  function flames(x, y, z) {
+    const parts = [], d = dice(77);
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.4, r = 0.062 * Math.sqrt(i), h = (0.95 - 1.5 * r) * d(0.7, 1.2), w = d(0.045, 0.085);
+      const g = new THREE.CylinderGeometry(0.001, 1, 1, 10, 14, true), p = g.attributes.position, seed = new Float32Array(p.count).fill(d(0, 40));
+      for (let k = 0; k < p.count; k++) {
+        const v = p.getY(k) + 0.5, belly = w * sin(PI * min(1, v * 0.93 + 0.07) ** 0.62) * (1 - 0.35 * v), len = hypot(p.getX(k), p.getZ(k)) || 1;
+        p.setXYZ(k, r * cos(a) * (1 - 0.55 * v) + p.getX(k) / len * belly, v * h, r * sin(a) * (1 - 0.55 * v) + p.getZ(k) / len * belly);
+      }
+      g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+      parts.push(g);
+    }
+    const all = new THREE.BufferGeometry(), join = (n, s) => { const f = new Float32Array(parts.reduce((c, g) => c + g.attributes[n].array.length, 0)); let o = 0; parts.forEach(g => { f.set(g.attributes[n].array, o); o += g.attributes[n].array.length; }); all.setAttribute(n, new THREE.BufferAttribute(f, s)); };
+    join('position', 3); join('seed', 1);
+    const index = []; let base = 0;
+    parts.forEach(g => { for (const i of g.index.array) index.push(i + base); base += g.attributes.position.count; });
+    all.setIndex(index); all.computeVertexNormals();
+    const m = effect(all, `uniform float uHot; void main() {
+        if (behind(vPlace, 0.03)) discard;
+        float face = abs(dot(normalize(vNormal), normalize(-vPlace))), h = clamp(vLocal.y / 0.95, 0.0, 1.0);
+        vec3 c = mix(vec3(0.10, 0.45, 0.62), vec3(0.10, 0.92, 0.38), smoothstep(0.0, 0.22, h));
+        c = mix(c, vec3(0.62, 1.0, 0.55), smoothstep(0.35, 1.0, face) * (1.0 - h) * 0.75);
+        c = mix(c, vec3(1.0, 0.85, 0.4), uHot * 0.4);
+        float a = smoothstep(0.05, 0.75, face) * (1.0 - smoothstep(0.55, 1.0, h)) * 0.42;
+        outColour = vec4(c * a, a * 0.55); }`,
+      { uHot: heat('4').value },
+      { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
+      `in float seed; vec3 bend(vec3 p) { float h = p.y; float k = 0.78 + 0.22 * sin(uTime * (3.1 + fract(seed) * 1.8) + seed * 4.0) + 0.08 * sin(uTime * 7.3 + seed);
+        p.y *= k; p.x += h * h * (0.13 * sin(uTime * 2.6 + seed + h * 6.0) + 0.05 * sin(uTime * 6.1 + seed * 2.0 + h * 11.0)); p.z += h * h * 0.11 * cos(uTime * 2.2 + seed * 1.7 + h * 5.0); return p; }`);
+    put(m, x, y, z);
+    target('4', m, 0.6, 0.4);
+  }
+
+  function rain(x, y, r, bottom, top) {
+    for (const [k, s] of [[1, 0], [0.93, 40]]) {
+      const g = new THREE.CylinderGeometry(r * k, r * k, top - bottom, 72, 1, true);
+      const m = effect(g, `uniform float uHot; void main() {
+          if (behind(vPlace, 0.03)) discard;
+          float a = atan(vLocal.z, vLocal.x) * ${(r * 26).toFixed(1)} + ${s.toFixed(1)}, h = vLocal.y;
+          float col = floor(a), speed = 3.2 + 1.6 * hash(vec2(col, 3.0));
+          float strand = smoothstep(0.5, 0.12, abs(fract(a) - 0.5 + 0.22 * (hash(vec2(col, 9.0)) - 0.5)));
+          float run = noise(vec2(col * 7.3, h * 1.1 + uTime * speed)) * 0.75 + noise(vec2(col * 3.1 + 20.0, h * 5.0 + uTime * speed * 1.25)) * 0.45;
+          float o = strand * smoothstep(0.32, 0.92, run) * step(0.24, hash(vec2(col, 1.0)));
+          vec3 c = mix(vec3(0.80, 0.90, 0.93), vec3(1.0), run);
+          c = mix(c, vec3(1.0, 0.83, 0.42), uHot * 0.65);
+          outColour = vec4(c, o * 0.42); }`, { uHot: heat('1').value });
+      put(m, x, y, (top + bottom) / 2);
+    }
+    const pool = effect(new THREE.CircleGeometry(r * 1.75, 64).rotateX(-PI / 2), `void main() {
+        if (behind(vPlace, 0.05)) discard;
+        float d = length(vLocal.xz) / ${r.toFixed(2)}, a = atan(vLocal.z, vLocal.x);
+        float splash = exp(-pow((d - 1.0) / 0.075, 2.0)) * (0.55 + 0.45 * noise(vec2(a * 22.0, uTime * 9.0)));
+        float ring = smoothstep(0.72, 1.0, sin((d - 1.0) * 34.0 - uTime * 5.0)) * exp(-3.4 * max(0.0, d - 1.0)) * step(1.0, d);
+        ring += smoothstep(0.7, 1.0, sin((1.0 - d) * 30.0 - uTime * 5.0)) * exp(-3.0 * (1.0 - d)) * step(d, 1.0) * 0.7;
+        outColour = vec4(vec3(0.95, 1.0, 1.0), clamp(splash * 0.8 + ring * 0.28, 0.0, 0.9)); }`);
+    put(pool, x, y, bottom + 0.012);
+  }
+
+  // ---- the scenes
+
+  const troupes = {
+    scifi() {
+      const d = dice(5), lanes = [
+        [[-60, 420], [1900, -150], 196], [[230, -200], [1700, 520], 128], [[-200, -60], [1500, 1500], 236], [[300, -300], [2600, 250], 255], [[-420, 1000], [1000, -520], 150],
+        [[-1400, -700], [200, -1300], 165], [[-1300, 600], [-500, -1400], 205], [[-1700, -200], [-300, -900], 130], [[-250, -330], [500, 900], 168], [[700, -520], [-250, 260], 182],
+      ];
+      lanes.forEach(([a, b, z], j) => {
+        const long = hypot(b[0] - a[0], b[1] - a[1]), h = atan2(b[1] - a[1], b[0] - a[0]), n = Math.round(long / 105), pace = d(34, 58);
+        for (let i = 0; i < n; i++) {
+          const o = get(i % 3 ? 'aircar' : 'aircar2'), s = d(0, long), size = d(1.8, 2.7), side = d(-6, 6), back = i % 2 && j < 5, seed = d(0, 9);
+          o.scale.setScalar(size);
+          steps.push(t => {
+            let k = wrap(s + t * pace * (back ? -1 : 1), long) / long;
+            put(o, mix(a[0], b[0], k) - side * sin(h), mix(a[1], b[1], k) + (back ? 14 : 0) + side * cos(h), z + (back ? 9 : 0) + 1.6 * sin(t * 0.7 + seed), h + (back ? PI : 0));
+            o.rotation.x = 0.05 * sin(t * 0.6 + seed);
+          });
+        }
+      });
+      // a few that sweep past close by
+      [[78, 0, 0.17, 4], [120, 2.4, -0.12, 26], [165, 4.4, 0.10, -16]].forEach(([r, s, v, up], i) => {
+        const o = get(i % 2 ? 'aircar2' : 'aircar');
+        o.scale.setScalar(1.9);
+        steps.push(t => { const a = s + t * v; put(o, cx + r * cos(a), cy + r * sin(a) * 0.8, cz - 14 + up + 5 * sin(t * 0.3 + s), a + (v > 0 ? PI / 2 : -PI / 2)); o.rotation.x = v > 0 ? -0.22 : 0.22; });
+      });
+    },
+
+    london() {
+      const d = dice(11);
+      let river = [[60, -2200], [90, -1200], [130, -634], [214, 22], [319, 611], [560, 878], [960, 1010], [1407, 1012], [1809, 980], [2557, 800], [3410, 534], [4480, 330]].map(p => p.map(v => v * 0.45));
+      for (let k = 0; k < 3; k++) { const q = [river[0]]; for (let i = 1; i < river.length; i++) { const [a, b] = [river[i - 1], river[i]]; q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } q.push(river.at(-1)); river = q; }
+      const far = [0]; for (let i = 1; i < river.length; i++) far.push(far[i - 1] + hypot(river[i][0] - river[i - 1][0], river[i][1] - river[i - 1][1]));
+      const along = s => { let i = 1; while (i < far.length - 1 && far[i] < s) i++; const k = (s - far[i - 1]) / (far[i] - far[i - 1]), a = river[i - 1], b = river[i]; return [mix(a[0], b[0], k), mix(a[1], b[1], k), atan2(b[1] - a[1], b[0] - a[0])]; };
+      for (let i = 0; i < 34; i++) {
+        const o = get('boat'), s = d(0, far.at(-1)), pace = d(4, 8), side = d(8, 40) * (i % 2 ? 1 : -1), seed = d(0, 9);
+        o.scale.setScalar(d(2.4, 3.8));
+        steps.push(t => { const [x, y, h] = along(wrap(s + t * pace * (i % 2 ? 1 : -1), far.at(-1))); put(o, x - side * sin(h), y + side * cos(h), -1.5, h + (i % 2 ? 0 : PI)); o.rotation.x = 0.025 * sin(t * 0.9 + seed); });
+      }
+      const flock = (n, c, r, v, z, size, seed) => {
+        for (let i = 0; i < n; i++) {
+          const o = get('bird'), a0 = -i * 0.05 - d(0, 0.05), out = d(-9, 9), up = d(-5, 5), s = d(0, 9);
+          o.scale.setScalar(size * d(0.85, 1.15));
+          steps.push(t => {
+            const a = a0 * Math.sign(v) + t * v + seed, w = 0.55 * sin(t * 6.5 + s) * (0.35 + 0.65 * smooth(-0.3, 0.5, sin(t * 0.4 + s)));
+            put(o, c[0] + (r + out) * cos(a), c[1] + (r + out) * sin(a) * 0.7, z + up + 6 * sin(t * 0.25 + seed), a + (v > 0 ? PI / 2 : -PI / 2));
+            o.rotation.x = v > 0 ? -0.2 : 0.2;
+            o.parts.wingL.rotation.x = -w; o.parts.wingR.rotation.x = w;
+          });
+        }
+      };
+      flock(9, [-130, -170], 95, 0.09, 192, 3.2, 0); flock(7, [260, 260], 190, -0.05, 170, 4.5, 2); flock(8, [-560, -330], 120, 0.07, 185, 3.4, 4);
+    },
+
+    canal() {
+      const d = dice(21);
+      for (let i = 0; i < 9; i++) {
+        const o = get('boat'), s = d(0, 330), pace = d(0.7, 1.15), way = i % 2 ? 1 : -1, seed = d(0, 9), size = d(0.95, 1.2);
+        o.scale.setScalar(size); shadow(o, 2.6, 3.4, 0.5);
+        steps.push(t => { const y = wrap(s + i * 36 + t * pace * way, 330) - 150; put(o, 2.7 * way + 0.25 * sin(t * 0.2 + seed), y, 0.02 + 0.03 * sin(t * 0.9 + seed), way > 0 ? PI / 2 : -PI / 2); o.rotation.x = 0.03 * sin(t * 0.8 + seed); o.rotation.z = 0.015 * sin(t * 0.6 + seed * 2); });
+        const p = get(`person${(i * 3 + 1) % 8}`);
+        p.scale.setScalar(0.98);
+        steps.push(t => { const y = wrap(s + i * 36 + t * pace * way, 330) - 150; put(p, 2.7 * way + 0.25 * sin(t * 0.2 + seed), y - way * 2.25 * size, 0.34 + 0.03 * sin(t * 0.9 + seed), way > 0 ? PI / 2 : -PI / 2); live(p, t, 0, seed); p.parts.armL.rotation.z = 0.5 + 0.35 * sin(t * 1.5 + seed); p.parts.armR.rotation.z = 0.5 + 0.35 * sin(t * 1.5 + seed + 0.6); });
+      }
+      const lane = [[-9.3, -4, 46, 0.72, 0.31], [-10.1, 34, 2, 0.60, 1.7], [-9.6, 26, 92, 0.78, 2.4], [-10.4, -14, -70, 0.66, 3.9], [-9.4, -58, -20, 0.74, 5.2], [-10.0, 70, 38, 0.63, 6.6], [7.95, 40, 74, 0.6, 7.3], [7.9, -40, -66, 0.62, 8.8]];
+      lane.forEach(([x, a, b, pace, s], i) => stroller(i, [x, a], [x + 0.3 * sin(i), b], pace, s, d(0.94, 1.05), () => 0.9));
+      stroller(5, [-9.2, 58], [9.2, 58.4], 0.6, 4.4, 1, x => 1.05 + 3 * sin((x + 9.5) / 19 * PI));
+      stroller(2, [9.2, 57.4], [-9.2, 57.2], 0.55, 9.1, 1, x => 1.05 + 3 * sin((x + 9.5) / 19 * PI));
+      // friends who have stopped to talk
+      [[-9.0, 17.2, -80, 0], [-9.5, 16.2, 62, 3], [-8.6, 16.1, 120, 6], [7.9, 24.0, 160, 1], [7.85, 25.1, -150, 4]].forEach(([x, y, h, i], k) => {
+        const p = person(i, 0.96 + 0.05 * (k % 3));
+        steps.push(t => { put(p, x, y, 0.9, rad(h)); live(p, t, 0, k * 1.9); const talk = smooth(0.2, 0.7, sin(t * 0.33 + k * 2.1)); p.parts.armR.rotation.z = 0.05 + talk * (0.55 + 0.22 * sin(t * 2.6 + k)); p.parts.armR.rotation.y = -talk * 0.3 * sin(t * 1.7 + k); });
+      });
+      // one robot tends the flowers, another brings a basket along
+      const g = get('robot'); shadow(g, 0.4, 0.4);
+      steps.push(t => { const u = wrap(t, 26), spot = floor(wrap(t, 78) / 26), next = (spot + 1) % 3, k = smooth(20, 25, u), ys = [8.2, 10.4, 12.7], y = mix(ys[spot], ys[next], k), moving = k > 0 && k < 1; put(g, -11.4, y, 0.9, moving ? (ys[next] > ys[spot] ? PI / 2 : -PI / 2) : PI); const bend = (1 - k) * (0.28 + 0.12 * sin(t * 0.9)); g.parts.body.rotation.z = -bend * 0.6; g.parts.head.rotation.z = -bend; g.parts.armL.rotation.z = -0.3 - 0.35 * sin(t * 1.3); g.parts.armR.rotation.z = -0.3 - 0.35 * sin(t * 1.3 + 1.7); g.parts.basket.visible = false; const w = moving ? 0.4 * sin(t * 5) : 0; g.parts.legL.rotation.z = w; g.parts.legR.rotation.z = -w; });
+      const b = get('robot'); shadow(b, 0.4, 0.4);
+      steps.push(t => { const u = wrap(t * 0.6, 100), back = u > 50, y = back ? 100 - u - 6 : u - 6, w = 0.42 * sin(t * 4.2); put(b, -8.95, y, 0.9, back ? -PI / 2 : PI / 2); b.parts.legL.rotation.z = w; b.parts.legR.rotation.z = -w; b.parts.head.rotation.y = 0.3 * sin(t * 0.4); });
+      for (let i = 0; i < 4; i++) {
+        const c = get('carriage', 'carriage'), way = i % 2 ? 1 : -1, s = i * 71, pace = 2.6 + 0.35 * i; shadow(c, 1.15, 2.7, 0.6);
+        steps.push(t => { const y = wrap(s + t * 2.7 * 1, 284) - 128; put(c, 10.0, y, 1.12 + 0.03 * sin(t * 1.3 + i), PI / 2); c.rotation.z = 0.004 * sin(t * 1.1 + i); });
+        target('carriage', c, 2.1, 1);
+      }
+    },
+
+    home() {
+      const table = 0.768;
+      delivery(carriers('plate', 8, 0.137, 0.024, 2, 'fireflies'), [4.15, 2.15, 0.96], [1.27, -0.02, table], 0.42, [11, 9, 11, 6], 5);
+      delivery(carriers('plate', 8, 0.137, 0.024, 2, 'fireflies'), [4.25, 2.5, 0.96], [1.55, 0.62, table], 0.5, [12, 8, 12, 7], 22);
+      delivery(carriers('goblet', 4, 0.04, 0.15, 1.9, 'fireflies'), [4.3, 2.75, 0.96], [0.98, -0.28, table], 0.3, [10, 12, 9, 8], 13);
+      wanderers(30, [-3.9, 3.8], [-3.0, 4.2], [1.2, 3.3], 1.5, 31, 'fireflies');
+      flames(0.415, -4.742, 0.25);
+      const mum = person(0, 0.98), child = person(5, 0.64), dad = person(1, 1.02);
+      steps.push(t => {
+        put(mum, -0.55, 3.55, 0, rad(84)); live(mum, t, 0, 1.2);
+        const look = smooth(-0.1, 0.5, sin(t * 0.23)); mum.parts.head.rotation.y = -0.75 * look; mum.parts.head.rotation.z = -0.18 * look;
+        mum.parts.armR.rotation.x = -0.35 - 0.05 * sin(t * 0.8);
+        const point = smooth(0.15, 0.6, sin(t * 0.37 + 1)); put(child, 0.03, 3.66, 0, rad(98) + 0.12 * sin(t * 0.5)); live(child, t, 0, 4.7);
+        child.parts.armR.rotation.z = point * (1.25 + 0.08 * sin(t * 3.1)); child.parts.head.rotation.y = 0.55 * smooth(0.2, 0.8, sin(t * 0.19 + 2)); child.position.y += 0.02 * abs(sin(t * 3.4)) * point;
+        put(dad, 3.35, 1.75, 0, rad(-20)); live(dad, t, 0, 7.4);
+        dad.parts.armR.rotation.z = 0.42 + 0.10 * sin(t * 1.9); dad.parts.armR.rotation.y = 0.22 * cos(t * 1.9); dad.parts.armL.rotation.z = 0.35 + 0.04 * sin(t * 0.7); dad.parts.head.rotation.z = -0.22 + 0.05 * sin(t * 0.4);
+      });
+      // the teapot serves itself
+      const pot = get('teapot'), tea = effect(new THREE.CylinderGeometry(0.0045, 0.0032, 1, 8, 1, true).translate(0, -0.5, 0), 'void main() { if (behind(vPlace, 0.02)) discard; outColour = vec4(0.62, 0.30, 0.09, 0.9); }');
+      steps.push(t => {
+        const u = wrap(t, 23), come = smooth(0, 3, u) * (1 - smooth(13, 16, u)), pour = smooth(4, 5.6, u) * (1 - smooth(10.5, 12, u));
+        put(pot, 0.654 - 0.215 - 0.16 * (1 - come), 0.847, table + 0.005 + 0.25 * come + 0.006 * sin(t * 1.7) * come, 0); pot.rotation.z = -0.60 * pour;
+        const a = -0.60 * pour, sx = 0.19 * cos(a) - 0.152 * sin(a), sy = 0.19 * sin(a) + 0.152 * cos(a);
+        tea.visible = pour > 0.86; tea.position.set(pot.position.x + sx + 0.004, pot.position.y + sy, pot.position.z); tea.scale.set(1, max(0.01, pot.position.y + sy - (table + 0.045 - cz)), 1);
+      });
+      const broom = get('broom');
+      steps.push(t => { const s = t * 0.11, x = 2.55 + 0.75 * sin(s), y = -1.7 + 0.45 * sin(s * 1.7 + 1), w = sin(t * 1.9); put(broom, x + 0.10 * w, y, 0.012 + 0.012 * max(0, -cos(t * 1.9)), 0.5 * sin(s)); broom.rotation.z = -0.30 * w * 0.6; broom.rotation.x = 0.22; });
+      const book = get('book');
+      steps.push(t => { put(book, 3.25, -2.93, 1.62 + 0.035 * sin(t * 0.8), rad(48) + 0.1 * sin(t * 0.3)); book.rotation.x = 0.5; const u = wrap(t, 7.5); book.parts.page.rotation.z = PI * smooth(5, 6.6, u) * 0.94 + 0.05; });
+    },
+
+    hospital() {
+      rain(0.3, 1.5, 1.55, -0.05, 9.8);
+      const healer = person(3, 1);
+      steps.push(t => { put(healer, -4.32, -2.05, 0, rad(-38)); live(healer, t, 0, 2.2); const lean = smooth(-0.2, 0.6, sin(t * 0.26)); healer.parts.body.rotation.z = -0.07 * lean; healer.parts.head.rotation.z = -0.28 * lean; healer.parts.armR.rotation.z = 0.25 + 0.35 * lean + 0.06 * sin(t * 1.3); healer.parts.armL.rotation.z = 0.2 + 0.25 * lean + 0.05 * sin(t * 1.1); });
+      const guest = person(2, 0.97);
+      steps.push(t => { put(guest, 5.5, 0.5, 0, rad(170)); live(guest, t, 0, 6.1); });
+      const pool = a => 3.25 * (1 + 0.15 * cos(2 * a + 0.5) + 0.07 * cos(3 * a + 1.2)) + 1.45;
+      [[6, 14, 160, 0.03, 0.4], [7, 150, 24, 0.026, 5.5]].forEach(([i, a, b, v, s]) => {
+        const p = person(i, 1);
+        steps.push(t => { const u = wrap(t * v + s, 2), k = u < 1 ? u : 2 - u, e = smooth(0, 1, k), at = rad(mix(a, b, e)), r = pool(at), dir = (u < 1 ? 1 : -1) * Math.sign(b - a), walk = smooth(0.02, 0.1, min(k, 1 - k)); put(p, r * cos(at), 0.9 + r * sin(at), 0, at + dir * PI / 2); live(p, t, walk, s); });
+      });
+      delivery(carriers('bowl', 6, 0.124, 0.074, 1.7), [-2.1, -4.3, 1.05], [-3.95, -2.5, 1.02], 0.35, [10, 12, 10, 5], 3);
+      wanderers(26, [-6.3, 6.3], [-4.6, 6.4], [1.3, 4.0], 1.5, 61);
+    },
+
+    surgeons() {
+      const d = dice(41);
+      const leaf = (s, e) => { const w = 0.040 * sin(PI * s ** 0.8) ** 0.9; return [-0.075 + 0.15 * s, -6 + w * e - 0.012 * sin(s * 3), 0.9625 + 0.006 * sin(s * 3.1) + 0.005 * abs(e) * sin(s * 3.1)]; };
+      const lanes = [-0.78, -0.5, -0.28, 0.16, 0.42, 0.7];
+      for (let i = 0; i < 26; i++) {
+        const o = get('surgeon', 'surgeons'), e = lanes[i % 6] + d(-0.08, 0.08), s0 = d(0, 1), way = i % 6 % 2 ? 1 : -1, pace = d(0.017, 0.030), seed = d(0, 50), size = 0.00062 * d(0.9, 1.15);
+        o.scale.setScalar(size); shadow(o, 2.6, 3.4, 0.5);
+        steps.push(t => {
+          // walks, pauses to look around, walks on
+          const beat = t * 0.21 + seed, going = floor(beat) + smooth(0, 0.78, wrap(beat, 1)), walking = wrap(beat, 1) < 0.78 ? 1 : 0;
+          const s = 0.06 + 0.88 * wrap(s0 + going * pace * 4.2 * way, 1), wob = 0.05 * sin(s * 23 + seed), a = leaf(s, e + wob), b = leaf(s + 0.004 * way, e + 0.05 * sin((s + 0.004 * way) * 23 + seed));
+          put(o, a[0], a[1], a[2] + 0.0002, atan2(b[1] - a[1], b[0] - a[0]) + (1 - walking) * 0.25 * sin(t * 2 + seed));
+          o.rotation.z = atan2(b[2] - a[2], hypot(b[0] - a[0], b[1] - a[1]));
+          const w = t * 15 + seed;
+          for (let q = 0; q < 3; q++) { const L = o.parts[`leg${q}L`], R = o.parts[`leg${q}R`]; L.rotation.y = 0.42 * walking * sin(w + q * PI); R.rotation.y = 0.42 * walking * sin(w + q * PI + PI); L.rotation.x = -0.22 * walking * max(0, cos(w + q * PI)); R.rotation.x = 0.22 * walking * max(0, cos(w + q * PI + PI)); }
+        });
+        target('surgeons', o, 0.0035, 0.001);
+      }
+    },
+  };
+  troupes[scene.id]?.();
+
+  const at = new THREE.Vector3();
+  return {
+    root, light,
+    update(t, weights, glow) {
+      for (const s of steps) s(t);
+      for (const id in hot) hot[id].value.value = glow[id] || 0;
+      // light follows the time of day
+      const l = lights, sum = { sunColour: [0, 0, 0], sky: [0, 0, 0], ground: [0, 0, 0] };
+      let best = 'day';
+      for (const k of ['day', 'sunset', 'night']) {
+        const from = l[k] || l.day, w = weights[k] || 0;
+        if (w > (weights[best] || 0)) best = k;
+        for (const n in sum) for (let i = 0; i < 3; i++) sum[n][i] += from[n][i] * w;
+      }
+      light.uSunColour.value.fromArray(sum.sunColour); light.uSky.value.fromArray(sum.sky); light.uGround.value.fromArray(sum.ground);
+      const [az, el] = (l[best] || l.day).sun.map(rad);
+      light.uSun.value.set(cos(az) * cos(el), sin(el), -sin(az) * cos(el));
+      if (l.sunset) light.uHaze.value.set(0.62 * (weights.day || 0) + 0.55 * weights.sunset + 0.03 * weights.night, 0.74 * (weights.day || 0) + 0.26 * weights.sunset + 0.045 * weights.night, 0.86 * (weights.day || 0) + 0.2 * weights.sunset + 0.1 * weights.night);
+    },
+    // the nearest moving thing in a direction, if any
+    hit(d, slack) {
+      let found = null, near = Infinity;
+      for (const h of hits) {
+        h.o.getWorldPosition(at);
+        at.y += h.lift;
+        const along = at.dot(d);
+        if (along <= 0 || along > near) continue;
+        if (Math.sqrt(max(0, at.lengthSq() - along * along)) < h.r + along * slack) { found = h.id; near = along; }
+      }
+      return found && { id: found, distance: near };
+    },
+  };
+}

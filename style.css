@@ -43,15 +43,6 @@ button:focus-visible { outline: 3px solid #f3c14b; }
   transition: opacity 1.2s ease;
 }
 .pictures.ready { opacity: 1; }
-.pictures img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  max-width: none;
-  transform-origin: 0 0;
-  pointer-events: none;
-}
-
 #burn {
   position: absolute;
   inset: 0;
@@ -103,7 +94,7 @@ button:focus-visible { outline: 3px solid #f3c14b; }
   #times button { padding: 0 22px; }
 }
 
-#announce {
+#announce, #list {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -112,3 +103,65 @@ button:focus-visible { outline: 3px solid #f3c14b; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* the line that invites the first click, and the cards */
+#prompt, #note {
+  position: fixed;
+  z-index: 3;
+  margin: 0;
+  background: #17251c;
+  color: #f7efdc;
+  font: 400 20px/1.45 "Playfair Display", Georgia, serif;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .6s ease, visibility 0s .6s;
+}
+#prompt.shown, #note.shown {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .6s ease, visibility 0s;
+}
+#prompt {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 44px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 18px 28px;
+  font-size: 24px;
+  text-align: center;
+  text-wrap: balance;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+#note {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  padding: 22px 26px;
+  cursor: pointer;
+  text-wrap: pretty;
+}
+#note p { margin: 0; }
+#note:focus { outline: none; }
+#note.middle {
+  top: 50%;
+  left: 50%;
+  width: 560px;
+  padding: 32px 38px;
+  font-size: 24px;
+  transform: translate(-50%, -50%);
+}
+@media (max-width: 560px) {
+  #prompt { width: calc(100vw - 32px); padding: 16px 20px; font-size: 20px; }
+  #note.middle { padding: 26px; font-size: 20px; }
+}
+#times button[hidden] { display: none; }
+
+/* no WebGL: two flat pictures */
+.plain::before, .plain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url(images/london-day.jpg) center / cover;
+}
+.plain::after { background-image: url(images/london-scifi.jpg); transition: opacity 1.4s ease; }
+.plain.burnt::after { opacity: 0; pointer-events: none; }
