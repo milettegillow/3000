@@ -55,7 +55,7 @@ export const scenes = [
       1: { go: 'home' },
       2: { go: 'hospital' },
       3: { note: 'Sea levels kept rising for centuries after we stopped warming the planet. London let the water in and built canals.' },
-      4: { note: 'Trees shade the streets, clean the air and do the job air conditioning used to do.' },
+      4: { note: 'These trees have been genetically modified to flower all year round. Scientists had already done it with plum trees by 2012, but only inside a greenhouse.' },
       carriage: { note: 'Cars drive themselves and everyone shares them, so there\u2019s no traffic and no parking. Most of the old road space is now gardens.' },
     },
   },
@@ -70,6 +70,7 @@ export const scenes = [
     touch: {
       1: { note: 'There\u2019s plenty of technology in this room, but you can\u2019t see it. There are no screens and nothing to switch on. The home notices what you need and does it before you ask, then stays out of your way.' },
       4: { note: 'Coloured flames are in fashion at the moment. The fire burns hydrogen, which gives off water vapour instead of smoke, and a little copper turns it green.' },
+      5: { note: 'Every home uses biophilic design, which means it\u2019s built around plants, daylight and natural materials. People spent most of their history living outdoors, and we feel better when home looks a bit more like that.' },
       fireflies: { note: 'Small robots do the housework. They\u2019re designed to look like fireflies because it\u2019s beautiful, and because the light means they never startle anyone.' },
     },
   },
