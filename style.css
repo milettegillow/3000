@@ -1,0 +1,114 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #0d1418;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus { outline: none; }
+button:focus-visible { outline: 3px solid #f3c14b; }
+
+#stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* the pictures: either the WebGL canvas or the plain image fallback */
+.pictures {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.pictures.ready { opacity: 1; }
+.pictures img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+#burn {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+}
+#burn:disabled { cursor: default; }
+#burn:focus-visible { outline-offset: -8px; }
+
+#times {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  flex-wrap: nowrap;
+  transform: translateX(-50%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .7s ease, visibility 0s .7s;
+  touch-action: none;
+}
+#times.shown {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .7s ease, visibility 0s;
+}
+#times button {
+  position: relative;
+  min-height: 52px;
+  padding: 0 28px;
+  background: #17251c;
+  color: #f7efdc;
+  font: 400 20px/1 "Playfair Display", Georgia, serif;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color .3s ease, color .3s ease;
+}
+#times button[aria-pressed="true"] { background: #f3c14b; color: #17251c; }
+#times button:focus-visible { z-index: 1; outline-offset: 3px; }
+
+@media (max-width: 420px) {
+  #times button { padding: 0 22px; }
+}
+
+#announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
