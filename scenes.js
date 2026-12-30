@@ -6,14 +6,14 @@
 // start   where the visitor first looks: turn (right is positive) and tilt (up is positive)
 // from    the way in: the parent scene, and where in it to fly to: a direction (turn and tilt),
 //         how far away the thing is in metres, and the share of that left when this place takes
-//         over. rest is where to look in the parent after zooming back out
+//         over. ways holds any other ways in, by scene. rest is where to look in the parent after zooming back out
 // enter   where the flight comes in, in metres from the camera, and where it is looking then
 // inside  an x in the corner leads back out
 // signs   labels on the places you can go: where they are (turn and tilt)
 // hints   said when a visitor pauses, if they haven't been to that place yet. {in}, {out} and
 //         {click} become the right words for a mouse or a touch screen
 // touch   things that glow gold, by their number in the scene's touch map (maps/NAME-touch.png)
-//         note opens a card, go travels to another scene, times limits it to some times of day
+//         note opens a card, go travels to another scene, then is where scrolling in goes next, times limits it to some times of day
 // water   the number in the touch map that ripples
 // says    cards that open by themselves, once each: hello on arriving, sunset and night when that
 //         time of day is chosen; look turns the visitor towards what the card is about
@@ -42,15 +42,18 @@ export const scenes = [
     start: { turn: -4, tilt: -16 },
     from: { scene: 'orbit', turn: 10.75, tilt: -9.2, far: 1690, left: 0.05, rest: { turn: 3, tilt: -5 } },
     enter: { forward: -330, up: 560, tilt: -46 },
-    signs: [{ text: 'Canal street', go: 'canal', at: [2.5, -32], far: 330 }],
+    signs: [{ text: 'Canal Street', go: 'canal', at: [2.5, -32], far: 330 }],
     hints: [{ unless: 'canal', text: '{in} to visit a street in London.' }, { unless: 'orbit', text: '{out} to see Earth from space.' }],
     says: { night: { text: 'London\u2019s population has stabilised at roughly 12 million people. AI and robots do most of the work and don\u2019t need the lights on, so there\u2019s far less light pollution and you can see the stars.', look: { tilt: 13 } } },
     water: 2,
     waterToo: 3,
     touch: {
       1: { note: 'Nuclear fusion provides most of the city\u2019s power, from a few plants hidden under the hills. Solar panels on the roofs and tides in the canals provide the rest. Nothing burns coal, oil or gas.' },
-      2: { same: 1 },
+      2: { note: 'In 1957, parts of the Thames were declared biologically dead. By the 2020s there were seals living in it again. Now the water is clean enough that people swim across on their lunch break.' },
       3: { go: 'canal' },
+      4: { note: 'London has always looked after its favourite landmarks, and it still does. Big Ben\u2019s tower is now more than 1,100 years old.' },
+      5: { note: 'The Shard is nearly a thousand years old. Steel and glass count as heritage now, the way thatched cottages do today.' },
+      boats: { note: 'Most deliveries come by water. The boats steer themselves and barely make a sound, so the loudest thing in the middle of London is the birdsong.' },
     },
   },
   {
@@ -122,10 +125,10 @@ export const scenes = [
     inside: true,
     oneSize: true,
     map: 'surgeons',
-    camera: { at: [-0.004, -6.004, 0.979], facing: 84.09 },
-    start: { turn: 10, tilt: -16 },
+    camera: { at: [-0.008, -6.094, 1.024], facing: 90 },
+    start: { turn: 0, tilt: -30 },
     from: { scene: 'hospital', turn: -167, tilt: -22, far: 2.03, left: 0.03, rest: { turn: -167, tilt: -12 } },
-    enter: { forward: -0.05, up: 0.09, tilt: -42 },
+    enter: { forward: -0.10, up: 0.16, tilt: -36 },
     hints: [{ unless: 'home', text: '{out} to go back to the hospital.' }],
     touch: {
       surgeons: { note: 'Your surgeons are the size of a sesame seed. They never get tired or distracted, and they don\u2019t need an incision larger than a freckle.' },
@@ -142,13 +145,14 @@ export const scenes = [
     from: { scene: 'space', turn: -19, tilt: 7 },
     behind: 'space',
     globe: [640, -1070, -3210, 1800],
-    signs: [{ text: 'London', go: 'london', at: [10.75, -8], far: 1690 }, { text: 'Garden ring', go: 'station', at: [-25, 22], far: 780 }],
-    hints: [{ unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'mars', text: '{out} to travel to Mars.' }],
+    signs: [{ text: 'London', go: 'london', at: [10.75, -8], far: 1690 }, { text: 'Garden ring', go: 'station', at: [-38, 3], far: 780 }, { text: 'Floating garden', go: 'heart', at: [-25, 10.5], far: 780 }],
+    hints: [{ unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'heart', text: '{click} the garden in the middle of the ring to go there.' }, { unless: 'mars', text: '{out} to travel to Mars.' }],
     says: { hello: { text: 'It took centuries, but the climate settled. We stopped burning fuel, took the carbon back out of the air, and learned to live with higher seas.' } },
     touch: {
       1: { go: 'london' },
       pods: { note: 'Each pod spins like a rolling pin, which presses everyone to the ground inside. The ground wraps all the way round, so you can look up and see your neighbours\u2019 rooftops.' },
       ring: { go: 'station' },
+      hub: { note: 'In the middle of every ring there\u2019s a garden where you float. {in} to visit this one.', then: 'heart' },
       rings: { note: 'There are hundreds of rings around Earth. Some are hotels and some are second homes.' },
     },
   },
@@ -164,7 +168,7 @@ export const scenes = [
     start: { turn: 0, tilt: 9 },
     from: { scene: 'orbit', turn: -31.5, tilt: 14, far: 780, left: 0.2, rest: { turn: -8, tilt: 0 } },
     enter: { forward: 0, up: 15, tilt: -7 },
-    signs: [{ text: 'Floating garden', go: 'heart', at: [0, 32] }],
+    signs: [{ text: 'Floating garden', go: 'heart', at: [0, 80] }],
     hints: [{ unless: 'heart', text: '{click} Floating garden to go up to the centre of the ring.' }, { unless: 'mars', text: '{out} twice to travel to Mars.' }],
     inside: true,
     says: { hello: { text: 'The sun rises every few hours up here, so the glass roof keeps its own time. It scatters the light into a blue sky by day, turns gold in the evening, then clears at night so you can see the stars.' } },
@@ -173,7 +177,7 @@ export const scenes = [
       1: { note: 'The buildings go all the way from the floor to the roof, so they hold the ring together. If something goes wrong, any section can be sealed off.' },
       2: { note: 'The hanging nests are the hotel\u2019s best rooms. You weigh a little less up there, so people say it\u2019s the best sleep of their lives.' },
       3: { note: 'Soil is heavy, so most plants up here hang, climb or grow in bowls. They clean the air and water too.' },
-      4: { note: 'The ring turns nearly twice a minute, which presses you to the floor like gravity does. It gets weaker as you climb, and in the garden at the centre you float.' },
+      4: { note: 'The ring turns nearly twice a minute, which presses you to the floor like gravity does. It gets weaker as you climb, and in the garden at the centre you float. {in} to go up there.', then: 'heart' },
     },
   },
   {
@@ -184,9 +188,9 @@ export const scenes = [
     more: 'worlds',
     camera: { at: [-1, -9.5, 25.5], facing: 88.84 },
     start: { turn: 10, tilt: 6 },
+    ways: { orbit: { scene: 'orbit', turn: -25.4, tilt: 7, far: 765, left: 0.10, rest: { turn: -8, tilt: 0 } } },
     from: { scene: 'station', turn: 0, tilt: 84, far: 57.0, left: 0.05, rest: { turn: 0, tilt: 12 } },
     enter: { forward: -1.5, up: -7, tilt: 38 },
-    hints: [{ unless: 'mars', text: '{out} to go back down to the ring.' }],
     inside: true,
     says: { hello: { text: 'The ring turns, but its centre barely moves, so nothing in here has any weight. The garden has no up or down, and the trees grow outwards in every direction.' } },
     touch: {
@@ -220,7 +224,7 @@ export const scenes = [
     start: { turn: 4, tilt: 5 },
     earth: [62.5, 23],
     from: { scene: 'space', turn: 9, tilt: -3, far: 174, left: 0.045 },
-    enter: { forward: 0, up: 38, tilt: -24 },
+    enter: { forward: 0, up: 24, tilt: -20 },
     signs: [{ text: 'Largest bell', go: 'dome', at: [-10, 24], far: 220 }],
     hints: [{ unless: 'dome', text: '{click} the largest bell to go inside.' }],
     says: {
@@ -264,6 +268,7 @@ export const scenes = [
 ];
 
 export const sceneById = id => (id === opening.id ? opening : scenes.find(s => s.id === id));
-export const childrenOf = id => scenes.filter(s => s.from?.scene === id);
+export const childrenOf = id => scenes.filter(s => wayIn(s, id));
+export const wayIn = (scene, id) => (scene.from?.scene === id ? scene.from : scene.ways?.[id]);
 export const timesOf = scene => Object.keys(scene.pictures);
 export const pictureFor = (scene, time) => scene.pictures[time] || scene.pictures.day;

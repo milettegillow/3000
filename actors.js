@@ -51,7 +51,11 @@ const LIGHTS = {
   heart: { day: { sun: [208, 30], sunColour: [0.75, 0.66, 0.52], sky: [0.44, 0.38, 0.28], ground: [0.22, 0.22, 0.15] } },
   orbit: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
   space: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
-  station: { day: { sun: [68, 52], sunColour: [0.50, 0.40, 0.27], sky: [0.74, 0.58, 0.40], ground: [0.42, 0.36, 0.22] } },
+  station: {
+    day: { sun: [68, 52], sunColour: [0.62, 0.58, 0.50], sky: [0.80, 0.82, 0.84], ground: [0.44, 0.44, 0.32] },
+    sunset: { sun: [68, 40], sunColour: [0.62, 0.34, 0.18], sky: [0.76, 0.50, 0.34], ground: [0.42, 0.31, 0.18] },
+    night: { sun: [68, 52], sunColour: [0.50, 0.40, 0.27], sky: [0.74, 0.58, 0.40], ground: [0.42, 0.36, 0.22] },
+  },
   mars: {
     day: { sun: [-150, 46], sunColour: [1.15, 0.86, 0.58], sky: [0.56, 0.38, 0.23], ground: [0.34, 0.15, 0.07] },
     sunset: { sun: [58, 9], sunColour: [0.36, 0.50, 0.72], sky: [0.26, 0.23, 0.27], ground: [0.20, 0.11, 0.07] },
@@ -294,8 +298,8 @@ export async function makeTroupe(stage, scene) {
       const far = [0]; for (let i = 1; i < river.length; i++) far.push(far[i - 1] + hypot(river[i][0] - river[i - 1][0], river[i][1] - river[i - 1][1]));
       const along = s => { let i = 1; while (i < far.length - 1 && far[i] < s) i++; const k = (s - far[i - 1]) / (far[i] - far[i - 1]), a = river[i - 1], b = river[i]; return [mix(a[0], b[0], k), mix(a[1], b[1], k), atan2(b[1] - a[1], b[0] - a[0])]; };
       for (let i = 0; i < 34; i++) {
-        const o = get('boat'), s = d(0, far.at(-1)), pace = d(4, 8), side = d(8, 40) * (i % 2 ? 1 : -1), seed = d(0, 9);
-        o.scale.setScalar(d(2.4, 3.8));
+        const o = get('boat', 'boats'), s = d(0, far.at(-1)), pace = d(4, 8), side = d(8, 40) * (i % 2 ? 1 : -1), seed = d(0, 9);
+        o.scale.setScalar(d(2.4, 3.8)); target('boats', o, 9);
         steps.push(t => { const [x, y, h] = along(wrap(s + t * pace * (i % 2 ? 1 : -1), far.at(-1))); put(o, x - side * sin(h), y + side * cos(h), -1.5, h + (i % 2 ? 0 : PI)); o.rotation.x = 0.025 * sin(t * 0.9 + seed); });
       }
       const flock = (n, c, r, v, z, size, seed) => {
@@ -377,7 +381,16 @@ export async function makeTroupe(stage, scene) {
     },
 
     hospital() {
-      rain(0.3, 1.5, 1.55, -0.05, 9.8);
+      // the water drops from a gold ring, hung from the edge of the roof
+      const high = 5.6, ROOF = 5.4, TOP = 7.1, gilt = new THREE.MeshStandardMaterial({ name: 'gilt', color: new THREE.Color(0.86, 0.56, 0.18), metalness: 0.85, roughness: 0.28 });
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.085, 18, 96).rotateX(PI / 2), gilt), lip = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.03, 10, 96).rotateX(PI / 2), gilt);
+      for (const [m, up] of [[hoop, 0], [lip, 0.12]]) { stage.dress(m, light); root.add(m); put(m, 0.3, 1.5, high + up); }
+      for (let i = 0; i < 6; i++) {
+        const a = TAU * i / 6 + 0.52, from = new THREE.Vector3(0.3 + 1.52 * cos(a) - cx, high - cz, -(1.5 + 1.52 * sin(a) - cy)), to = new THREE.Vector3(ROOF * cos(a) - cx, TOP - cz, -(ROOF * sin(a) - cy)), way = to.clone().sub(from);
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, way.length(), 8), gilt);
+        stage.dress(wire, light); wire.position.copy(from).add(to).multiplyScalar(0.5); wire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()); root.add(wire);
+      }
+      rain(0.3, 1.5, 1.52, -0.05, high);
       const healer = person(3, 1);
       steps.push(t => { put(healer, -4.32, -2.05, 0, rad(-38)); live(healer, t, 0, 2.2); const lean = smooth(-0.2, 0.6, sin(t * 0.26)); healer.parts.body.rotation.z = -0.07 * lean; healer.parts.head.rotation.z = -0.28 * lean; healer.parts.armR.rotation.z = 0.25 + 0.35 * lean + 0.06 * sin(t * 1.3); healer.parts.armL.rotation.z = 0.2 + 0.25 * lean + 0.05 * sin(t * 1.1); });
       const guest = person(2, 0.97);
@@ -418,7 +431,7 @@ export async function makeTroupe(stage, scene) {
       const ring = (at, lean, size, speed, fine) => {
         const g = new THREE.Group(), spin = new THREE.Group();
         root.add(g); g.add(spin); put(g, ...at); g.rotation.set(...lean); g.scale.setScalar(size);
-        if (fine) { for (let i = 0; i < 6; i++) { const o = get('ringseg', 'ring'); o.rotation.y = i * PI / 3; spin.add(o); } spin.add(get('ringhub', 'ring')); target('ring', g, 285); }
+        if (fine) { for (let i = 0; i < 6; i++) { const o = get('ringseg', 'ring'); o.rotation.y = i * PI / 3; spin.add(o); } spin.add(get('ringhub', 'hub')); target('ring', g, 285); target('hub', g, 62); }
         else { spin.add(get('ringlow', 'rings')); target('rings', g, 285 * size); }
         steps.push(t => { spin.rotation.y = t * speed; });
       };
@@ -529,15 +542,15 @@ export async function makeTroupe(stage, scene) {
       for (let i = 0; i < 9; i++) { const o = get('bird'), seed = d(0, 9), r = d(-6, 6), up = d(-2.5, 2.5); o.scale.setScalar(0.62); steps.push(t => { const s = wrap(t * 5.5 + i * 3.1 - (i > 5 ? 90 : 0), 300) - 150, w = 0.6 * sin(t * 8 + seed) * (0.35 + 0.65 * smooth(-0.3, 0.5, sin(t * 0.5 + seed))); on(o, s, r + 3 * sin(s / 23 + seed), 24 + up + 3 * sin(s / 17), 0.12 * cos(s / 23 + seed)); o.parts.wingL.rotation.x = -w; o.parts.wingR.rotation.x = w; }); }
       // the ring turns, so Earth and the stars wheel past the glass
       const picture = new THREE.TextureLoader().load('pictures/earth.jpg'); picture.colorSpace = THREE.NoColorSpace;
-      const earth = effect(new THREE.SphereGeometry(1, 64, 40), `uniform sampler2D uEarth; void main() { if (behind(vPlace, 0.0)) discard; vec3 n = normalize(vLocal); vec2 q = vec2(atan(-n.z, n.x) / 6.28318 + 0.5, asin(n.y) / 3.14159 + 0.5); vec3 v = normalize(-vPlace), w = normalize(vNormal); float rim = 1.0 - max(0.0, dot(v, w)); float lit = smoothstep(-0.25, 0.7, dot(w, normalize(vec3(0.3, 0.5, 0.8))));
-        vec3 c = texture(uEarth, q).rgb * 1.15 + vec3(0.18, 0.42, 0.9) * pow(rim, 2.5) * 0.9; outColour = vec4(c * (0.12 + 0.95 * lit), 1.0 - smoothstep(0.93, 1.0, rim)); }`, { uEarth: { value: picture } }, { side: THREE.FrontSide });
+      const earth = effect(new THREE.SphereGeometry(1, 64, 40), `uniform sampler2D uEarth; uniform float uNight; void main() { if (behind(vPlace, 0.0)) discard; vec3 n = normalize(vLocal); vec2 q = vec2(atan(-n.z, n.x) / 6.28318 + 0.5, asin(n.y) / 3.14159 + 0.5); vec3 v = normalize(-vPlace), w = normalize(vNormal); float rim = 1.0 - max(0.0, dot(v, w)); float lit = smoothstep(-0.25, 0.7, dot(w, normalize(vec3(0.3, 0.5, 0.8))));
+        vec3 c = texture(uEarth, q).rgb * 1.15 + vec3(0.18, 0.42, 0.9) * pow(rim, 2.5) * 0.9; outColour = vec4(c * (0.12 + 0.95 * lit), (1.0 - smoothstep(0.93, 1.0, rim)) * uNight); }`, { uEarth: { value: picture }, uNight: { value: 0 } }, { side: THREE.FrontSide });
       const sky = (o, far, phase) => { const f = phase, w = 0.46, r = Math.sqrt(1 - w * w); o.position.set(far * r * sin(f), far * r * cos(f), -far * w); };
       earth.scale.setScalar(1250); steps.push(t => { sky(earth, 3500, t * 0.045 - 0.5); earth.rotation.set(0.5, t * 0.01, t * 0.045); });
       const at = [], idx = [], e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), v = new THREE.Vector3();
       for (let i = 0; i < 1100; i++) { v.set(d(-1, 1), d(-1, 1), d(-1, 1)); if (v.length() > 1) continue; v.normalize(); e1.set(v.y, -v.x, 0.3).cross(v).normalize(); e2.crossVectors(v, e1); const z = 3.2 * d(0.5, 1) ** 2 * (i % 19 ? 1.6 : 3.2), n = at.length / 3; for (const [a, b] of [[-1, 0], [0, -1], [1, 0], [0, 1]]) at.push(...[0, 1, 2].map(k => v.getComponent(k) * 4300 + (e1.getComponent(k) * a + e2.getComponent(k) * b) * z)); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3)); g.setIndex(idx); g.computeVertexNormals();
-      const starry = effect(g, 'void main() { if (behind(vPlace, 0.0)) discard; outColour = vec4(1.0, 0.96, 0.9, 0.85); }'); starry.frustumCulled = false; starry.renderOrder = 1;
-      steps.push(t => { starry.rotation.z = -t * 0.045; });
+      const starry = effect(g, 'uniform float uNight; void main() { if (behind(vPlace, 0.0)) discard; outColour = vec4(1.0, 0.96, 0.9, 0.85 * uNight); }', { uNight: { value: 0 } }); starry.frustumCulled = false; starry.renderOrder = 1;
+      steps.push(t => { starry.rotation.z = -t * 0.045; const n = 1; starry.material.uniforms.uNight.value = earth.material.uniforms.uNight.value = n; starry.visible = earth.visible = n > 0.01; });
     },
 
     // ---- the plain of Mars

@@ -185,7 +185,7 @@ vec4 meet(vec3 d) {
     return vec4(n, 0.0);
   }
   vec3 p = uEye + d * reach;
-  for (int i = 0; i < 4; i++) p = uEye + d * max(reach, wallAt(p));
+  for (int i = 0; i < 6; i++) p = uEye + d * max(reach, wallAt(p) - dot(uEye, d));
   return vec4(normalize(p), 0.0);
 }
 float idAt(vec2 screen) {

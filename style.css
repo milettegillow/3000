@@ -220,6 +220,8 @@ button:focus-visible { outline: 3px solid #f3c14b; }
 #signs button[data-side="left"]::after { top: 50%; left: auto; right: 100%; border: 7px solid transparent; border-right-color: #17251c; transform: translateY(-50%); }
 #signs button[data-side="right"]::after { top: 50%; left: 100%; border: 7px solid transparent; border-left-color: #17251c; transform: translateY(-50%); }
 
+#signs button[data-side="up"]::after { top: auto; bottom: 100%; border: 7px solid transparent; border-bottom-color: #17251c; }
+
 #zoom {
   position: fixed;
   right: calc(env(safe-area-inset-right, 0px) + 28px);

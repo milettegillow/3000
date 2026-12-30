@@ -1,4 +1,4 @@
-import { opening, welcome, tutorial, scenes, sceneById, childrenOf, timesOf, pictureFor } from './scenes.js';
+import { opening, welcome, tutorial, scenes, sceneById, childrenOf, wayIn, timesOf, pictureFor } from './scenes.js';
 import { createStage } from './stage.js';
 import { makeTroupe } from './actors.js';
 
@@ -308,8 +308,9 @@ function stepGlow(dt) {
 let glimmered = null;
 
 function touchThing(thing, x, y) {
-  if (thing.go) travelTo(sceneById(thing.go));
-  else openNote(thing.note, { x, y });
+  if (thing.go) { travelTo(sceneById(thing.go)); return; }
+  openNote(thing.note, { x, y });
+  if (thing.then) cameFrom[scene.id] = sceneById(thing.then);
 }
 
 // Notes stay until they are closed, or another one opens. They begin beside the thing they
@@ -319,7 +320,7 @@ const noteShown = () => note.classList.contains('shown');
 
 function openNote(text, at, low = false) {
   const was = noteShown();
-  noteText.textContent = text;
+  noteText.textContent = words(text);
   notePlace = at ? 'thing' : low ? 'low' : 'middle';
   noteThing = at;
   noteAt = clock;
@@ -392,10 +393,10 @@ function stepSigns() {
     const right = c * Math.sin(across), up = Math.sin(t) * Math.cos(view.tilt) - c * Math.cos(across) * Math.sin(view.tilt);
     let x = ahead > 0.05 ? (right / ahead / view.reach / stage.aspect + 1) / 2 * stage.width : right > 0 ? 1e5 : -1e5;
     let y = ahead > 0.05 ? (1 - up / ahead / view.reach) / 2 * stage.height : stage.height * 0.42;
-    const half = s.wide / 2 + 12, side = x < half - 12 ? -1 : x > stage.width - half + 12 ? 1 : 0;
-    if (side !== s.side) { s.side = side; s.el.dataset.side = side < 0 ? 'left' : side > 0 ? 'right' : ''; }
+    const half = s.wide / 2 + 12, side = x < half - 12 ? -1 : x > stage.width - half + 12 ? 1 : y < 20 ? 2 : 0;
+    if (side !== s.side) { s.side = side; s.el.dataset.side = ['left', '', 'right', 'up'][side + 1]; }
     x = clamp(x, half, stage.width - half);
-    y = clamp(y, 40, stage.height - (side ? 260 : hint.classList.contains('shown') ? 230 : 130));
+    y = clamp(y, 40, stage.height - (side && side < 2 ? 260 : hint.classList.contains('shown') ? 230 : 130));
     s.el.style.transform = `translate(${x - s.wide / 2}px, ${y - s.tall / 2}px)`;
   }
 }
@@ -437,8 +438,14 @@ let softPush = 0;
 // The way in that is closest to where the visitor is looking.
 function nearestChild(s) {
   if (cameFrom[s.id]) return cameFrom[s.id];
-  const v = looks[s.id], away = c => Math.hypot(turnTo(v.turn, rad(c.from.turn)) - v.turn, v.tilt - rad(c.from.tilt));
+  const v = looks[s.id], away = c => Math.hypot(turnTo(v.turn, rad(wayIn(c, s.id).turn)) - v.turn, v.tilt - rad(wayIn(c, s.id).tilt));
   return childrenOf(s.id).sort((a, b) => away(a) - away(b))[0];
+}
+
+// A place with more than one way in is left by the one that was used.
+function takeWay(child, parent) {
+  const way = wayIn(child, parent.id);
+  if (way && way !== child.from) { child.ways[child.from.scene] = child.from; child.from = way; }
 }
 
 function enterEdge(direction, child = null) {
@@ -446,6 +453,7 @@ function enterEdge(direction, child = null) {
   if (direction > 0) {
     child ??= nearestChild(scene);
     if (!child) return false;
+    takeWay(child, scene);
     edge = { parent: scene, child };
     pos = target = 0;
   } else if (scene.from) {
@@ -469,14 +477,14 @@ function enterEdge(direction, child = null) {
 function travelTo(place) {
   if (phase !== 'exploring' || swap || (!edge && place === scene)) return;
   if (edge) {                // already on the way somewhere: carry on through whichever end leads there
-    const inner = edge.child.id, leads = place === edge.child || place.from?.scene === inner;
+    const inner = edge.child.id, leads = place === edge.child || !!wayIn(place, inner);
     onward = place === edge.child || place === edge.parent ? null : place;
     heading = leads ? 1 : -1;
     target = limit(leads ? 1 : 0);
     settling = true;
     return;
   }
-  const inward = place.from?.scene === scene.id;
+  const inward = !!wayIn(place, scene.id);
   onward = inward || scene.from?.scene === place.id ? null : place;
   if (soft()) { crossTo(1, place); return; }
   if (!enterEdge(inward ? 1 : -1, place)) return;
@@ -574,13 +582,14 @@ function say(s) {
   if (announce.textContent === s.alt) return;
   announce.textContent = s.alt;
   list.replaceChildren();
-  for (const t of Object.values(s.touch || {})) if (t.note) { const p = document.createElement('p'); p.textContent = t.note; list.append(p); }
+  for (const t of Object.values(s.touch || {})) if (t.note) { const p = document.createElement('p'); p.textContent = words(t.note); list.append(p); }
 }
 
 function crossTo(direction, child) {
   softPush = 0;
   const next = direction > 0 ? child ?? nearestChild(scene) : scene.from && sceneById(scene.from.scene);
   if (!next || !ready(next) || swap) return;
+  takeWay(next, scene);
   tuckNote();
   hideHint();
   swap = { from: scene, to: next, t: 0 };
