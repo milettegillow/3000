@@ -432,6 +432,13 @@ export async function makeTroupe(stage, scene) {
         taken.push(v);
         ring(v.map((c, k) => c * far + [cx, cy, cz][k]), [d(-1, 1), d(0, 3), d(-0.9, 0.9)], d(0.26, 0.46), d(0.04, 0.07) * (i % 2 ? 1 : -1), false);
       }
+      // seed pods, each spinning about its long axis
+      [[[980, 150, 120], [0.1829, -0.2764, -0.3031, 0.8934], 0.99], [[-820, 420, -260], [-0.0852, 0.1591, -0.6285, 0.7566], 1.01], [[1900, 900, 520], [0.1828, -0.236, -0.5443, 0.784], 0.94], [[-1500, -1100, -200], [0.1369, 0.4367, -0.2727, 0.8463], 0.94], [[760, -1900, 380], [-0.2336, 0.2336, -0.4588, 0.8248], 0.94]].forEach(([at, q, size], i) => {
+        const g = new THREE.Group(), spin = new THREE.Group();
+        root.add(g); g.add(spin); spin.add(get('pod', 'pods')); put(g, ...at); g.quaternion.set(...q); g.scale.setScalar(size);
+        for (const k of [-110, 0, 110]) { const o = new THREE.Object3D(); o.position.y = k; g.add(o); target('pods', o, 88 * size); }
+        steps.push(t => { spin.rotation.y = t * 0.12 * (i % 2 ? 1 : -1); });
+      });
       // small ships drifting between them
       for (let i = 0; i < 11; i++) {
         const o = get('skiff'), s = d(0, 200), a = [d(-900, 900), d(-150, 900), d(-350, 520)], b = [d(-900, 900), d(-150, 900), d(-350, 520)], c = [d(-300, 300), d(-250, 250), d(-160, 160)], all = d(110, 190);
@@ -464,9 +471,9 @@ export async function makeTroupe(stage, scene) {
       wanderers(30, [-7, 6], [-14, 2], [21, 31], 2.2, 91);
       // small drops of water drifting past the larger ones
       const drop = `uniform float uHot; void main() { if (behind(vPlace, 0.01)) discard; vec3 v = normalize(cameraPosition - vPlace), n = normalize(vNormal), r = reflect(-v, n); float rim = pow(1.0 - max(0.0, dot(v, n)), 2.2), spark = pow(max(0.0, dot(r, normalize(vec3(-0.5, 0.75, 0.3)))), 60.0) + 0.5 * pow(max(0.0, dot(r, normalize(vec3(0.7, 0.3, 0.6)))), 40.0);
-        vec3 c = mix(vec3(0.10, 0.36, 0.40), vec3(0.72, 0.93, 0.95), rim); c = mix(c, vec3(1.0, 0.8, 0.4), uHot * 0.5); outColour = vec4(c + spark, 0.42 + 0.5 * rim + spark); }`;
+        vec3 c = mix(vec3(0.10, 0.36, 0.40), vec3(0.72, 0.93, 0.95), rim); c = mix(c, vec3(1.0, 0.8, 0.4), uHot * 0.5); outColour = vec4(c + spark, 0.30 + 0.6 * rim + spark); }`;
       for (let i = 0; i < 26; i++) {
-        const size = 0.05 + 0.20 * d() ** 3, s = d(0, 90), c = [d(-6, 5), d(-13, 2), d(21, 30)], w = effect(new THREE.SphereGeometry(1, 28, 20), drop, { uHot: heat('1').value });
+        const size = 0.05 + 0.20 * d() ** 3, s = d(0, 90), c = [d(-6, 5), d(-13, 2), d(21, 30)], w = effect(new THREE.SphereGeometry(1, 28, 20), drop, { uHot: heat('1').value }, { side: THREE.FrontSide });
         steps.push(t => { const u = t * 0.05 + s; put(w, c[0] + 1.6 * sin(u), c[1] + 1.4 * sin(u * 1.3 + 1), c[2] + 1.2 * sin(u * 0.8 + s)); const k = 0.09 * sin(t * 2.1 + s); w.scale.set(size * (1 + k), size * (1 - k), size * (1 + 0.5 * k)); });
         if (size > 0.1) target('1', w, size);
       }
