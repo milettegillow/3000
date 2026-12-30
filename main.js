@@ -23,7 +23,7 @@ const rad = d => d * Math.PI / 180;
 const turnTo = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a));   // the short way round
 
 const $ = id => document.getElementById(id);
-const stageEl = $('stage'), burnButton = $('burn'), prompt = $('prompt'), times = $('times'), announce = $('announce'), note = $('note'), noteText = $('note-text'), list = $('list'), hint = $('hint'), hintText = $('hint-text'), signsEl = $('signs'), zoomEl = $('zoom'), inButton = $('zoom-in'), outButton = $('zoom-out');
+const stageEl = $('stage'), burnButton = $('burn'), prompt = $('prompt'), times = $('times'), announce = $('announce'), note = $('note'), noteText = $('note-text'), list = $('list'), hint = $('hint'), hintText = $('hint-text'), signsEl = $('signs'), zoomEl = $('zoom'), inButton = $('zoom-in'), outButton = $('zoom-out'), leaveButton = $('leave');
 const timeButtons = [...times.querySelectorAll('button')];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const byTouch = matchMedia('(hover: none)');
@@ -134,7 +134,7 @@ function worldOf(s, share = 1) {
   return {
     layers: Object.entries(sum).map(([name, weight]) => ({ name, weight })),
     map: s.map, facing: s.camera.facing, water: s.water, waterToo: s.waterToo, waterSize: { london: 14, canal: 3, dome: 5, station: 1.3 }[s.id] ?? 2.2,
-    near: { surgeons: 0.0008, london: 2, scifi: 2, orbit: 2, mars: 0.1, dome: 0.1, space: 0.05 }[s.id] ?? 0.08, empty: s.empty, behind: s.behind, globe: s.globe,
+    near: { surgeons: 0.0008, london: 2, scifi: 2, orbit: 2, mars: 0.1, dome: 0.1, space: 0.05, heart: 0.05 }[s.id] ?? 0.08, empty: s.empty, behind: s.behind, globe: s.globe,
     models: troupes.get(s.id), glow: s === shownScene() ? glow : null,
   };
 }
@@ -263,7 +263,7 @@ function stepFade(dt) {
 
 function showTimes() {
   const s = swap ? swap.to : shownScene(), has = timesOf(s);
-  const show = phase === 'exploring' && has.length > 1 && !edge;
+  const show = phase === 'exploring' && has.length > 1 && (!edge || (timesOf(edge.parent).length > 1 && timesOf(edge.child).length > 1));
   if (show) {
     const picked = has.includes(time) ? time : 'day';
     for (const b of timeButtons) { b.hidden = !has.includes(b.dataset.time); b.setAttribute('aria-pressed', String(b.dataset.time === picked)); }
@@ -279,15 +279,17 @@ const touchOf = (s, id) => { const t = s.touch?.[id]; return t?.same ? { id: Str
 
 // What is at this point of the window: { id, note } or { id, go }, or nothing.
 function thingAt(x, y) {
-  if (phase !== 'exploring' || edge || swap) return null;
-  const d = stage.directionAt(x / stage.width, y / stage.height, viewNow(), scene.camera.facing);
-  const moving = troupes.get(scene.id)?.hit(d, byTouch.matches ? 0.02 : 0.008);
+  if (phase !== 'exploring' || swap) return null;
+  const here = shownScene(), view = viewNow(), d = stage.directionAt(x / stage.width, y / stage.height, view, here.camera.facing);
+  const moving = troupes.get(here.id)?.hit(d, byTouch.matches ? 0.02 : 0.008, view.eye);
+  // on the way somewhere, other places can still be picked, but there's no time to read
+  if (edge) { const thing = moving && touchOf(here, moving.id); return thing?.go ? thing : null; }
   return (moving && touchOf(scene, moving.id)) || touchOf(scene, stage.idAt(scene.map, d, scene.camera.facing)) || null;
 }
 
 function stepGlow(dt) {
   const settled = phase === 'exploring' && !edge && !swap;
-  if (settled && mouse && !dragging) hover = thingAt(mouse.x, mouse.y); else if (!settled) hover = null;
+  if (phase === 'exploring' && !swap && mouse && !dragging) hover = thingAt(mouse.x, mouse.y); else if (!settled) hover = null;
   stageEl.style.cursor = dragging ? 'grabbing' : hover ? 'pointer' : phase === 'exploring' ? 'grab' : '';
   // now and then, everything that can be touched glimmers once
   if (!settled) { pulse = null; quietSince = clock; }
@@ -297,7 +299,7 @@ function stepGlow(dt) {
   for (const s of scenes) for (const id in s.touch) glow[id] ??= 0;
   const most = hover ? 1 - Math.exp(-dt * 9) : 1 - Math.exp(-dt * 5);
   for (const id in glow) {
-    const own = settled && scene.touch?.[id] ? touchOf(scene, id).id : null;
+    const here = shownScene(), own = phase === 'exploring' && !swap && here.touch?.[id] ? touchOf(here, id).id : null;
     const want = own ? Math.max(hover?.id === own ? 1 : 0, shimmer) : 0;
     glow[id] += (want - glow[id]) * most;
     if (glow[id] < 0.002) glow[id] = 0;
@@ -375,12 +377,18 @@ const signs = scenes.flatMap(s => (s.signs || []).map(sign => {
 
 // Puts each sign on the thing it names, or at the edge of the window nearest to it.
 function stepSigns() {
-  const live = phase === 'exploring' && !edge && !swap, view = live && viewNow();
+  const live = phase === 'exploring' && !swap, view = live && viewNow(), here = live && shownScene(), clear = !edge || pos < 0.36 || pos > 0.7;
   for (const s of signs) {
-    const on = live && s.scene === scene;
+    let on = live && clear && s.scene === here && !(edge && s.go === edge.child.id), eye = view?.eye, turn = rad(s.at[0]), tilt = rad(s.at[1]);
+    if (on && eye) {         // on the move, so work out where the thing is from here
+      const [x, y, z] = plus(along(ray(here, turn, tilt), s.far), along(eye, -1)), l = Math.hypot(x, y, z);
+      turn = rad(here.camera.facing) - Math.atan2(-z, x); tilt = Math.asin(y / l);
+      const a = turnTo(0, turn - view.turn), ahead = Math.cos(tilt) * Math.cos(a) * Math.cos(view.tilt) + Math.sin(tilt) * Math.sin(view.tilt);
+      on = ahead > 0.3 && Math.abs(Math.cos(tilt) * Math.sin(a) / ahead) < view.reach * stage.aspect * 0.94 && Math.abs((Math.sin(tilt) * Math.cos(view.tilt) - Math.cos(tilt) * Math.cos(a) * Math.sin(view.tilt)) / ahead) < view.reach * 0.94;
+    }
     if (on !== s.on) { s.on = on; s.el.classList.toggle('shown', on); s.el.inert = !on; s.wide = s.el.offsetWidth; s.tall = s.el.offsetHeight; }
     if (!on) continue;
-    const across = turnTo(0, rad(s.at[0]) - view.turn), t = rad(s.at[1]), c = Math.cos(t), ahead = c * Math.cos(across) * Math.cos(view.tilt) + Math.sin(t) * Math.sin(view.tilt);
+    const across = turnTo(0, turn - view.turn), t = tilt, c = Math.cos(t), ahead = c * Math.cos(across) * Math.cos(view.tilt) + Math.sin(t) * Math.sin(view.tilt);
     const right = c * Math.sin(across), up = Math.sin(t) * Math.cos(view.tilt) - c * Math.cos(across) * Math.sin(view.tilt);
     let x = ahead > 0.05 ? (right / ahead / view.reach / stage.aspect + 1) / 2 * stage.width : right > 0 ? 1e5 : -1e5;
     let y = ahead > 0.05 ? (1 - up / ahead / view.reach) / 2 * stage.height : stage.height * 0.42;
@@ -404,6 +412,8 @@ function hideHint() { hint.classList.remove('shown'); idleFrom = clock; }
 function stepHint() {
   const live = phase === 'exploring' && !edge && !swap, has = live && { in: !!nearestChild(scene), out: !!scene.from || arrivedFrom === 'mars' };
   zoomEl.classList.toggle('shown', phase === 'exploring');
+  const inside = live && !!scene.inside;
+  if (inside === leaveButton.inert) { leaveButton.inert = !inside; leaveButton.classList.toggle('shown', inside); }
   if (live) { inButton.disabled = !has.in; outButton.disabled = !has.out; }
   if (!live) { if (hint.classList.contains('shown')) hideHint(); idleFrom = clock; return; }
   if (hint.classList.contains('shown') || clock - idleFrom < HINT_AFTER || (noteShown() && clock - noteAt < 14) || (noteShown() && innerWidth < 900)) return;
@@ -457,7 +467,15 @@ function enterEdge(direction, child = null) {
 
 // Goes to a place, through any others on the way.
 function travelTo(place) {
-  if (phase !== 'exploring' || edge || swap || place === scene) return;
+  if (phase !== 'exploring' || swap || (!edge && place === scene)) return;
+  if (edge) {                // already on the way somewhere: carry on through whichever end leads there
+    const inner = edge.child.id, leads = place === edge.child || place.from?.scene === inner;
+    onward = place === edge.child || place === edge.parent ? null : place;
+    heading = leads ? 1 : -1;
+    target = limit(leads ? 1 : 0);
+    settling = true;
+    return;
+  }
   const inward = place.from?.scene === scene.id;
   onward = inward || scene.from?.scene === place.id ? null : place;
   if (soft()) { crossTo(1, place); return; }
@@ -532,7 +550,7 @@ function arrive(next) {
   if (performance.now() - wheelAt < WHEEL_QUIET || pinching) ignoring = true;
   sharpen();
   settleIn(scene);
-  if (onward && !pinching) { const to = onward; setTimeout(() => { if (onward === to) travelTo(to); }, 250); }
+  if (onward && !pinching) { const to = onward; setTimeout(() => { if (onward === to) travelTo(to); }, 60); }
 }
 
 // Just arrived: keep what's nearby, look the right way, and say hello.
@@ -739,6 +757,7 @@ times.addEventListener('click', e => { const b = e.target.closest('button'); if 
 $('note-close').addEventListener('click', closeNote);
 inButton.addEventListener('click', () => zoomByKey(1));
 outButton.addEventListener('click', () => zoomByKey(-1));
+leaveButton.addEventListener('click', () => zoomByKey(-1));
 addEventListener('resize', () => { stage?.resize(); if (noteShown()) placeNote(); });
 
 // ---------------------------------------------------------------- loading

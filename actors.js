@@ -27,13 +27,28 @@ const LIGHTS = {
     night: { sun: [-70, 42], sunColour: [0.05, 0.07, 0.11], sky: [0.035, 0.05, 0.10], ground: [0.015, 0.018, 0.03] },
     haze: { haze: [0.62, 0.74, 0.86], hazeFrom: 600, hazeTo: 5500, hazeMost: 0.42 },
   },
-  canal: { day: { sun: [-128, 40], sunColour: [1.25, 1.06, 0.76], sky: [0.40, 0.48, 0.56], ground: [0.26, 0.21, 0.15] }, haze: { haze: [0.60, 0.72, 0.80], hazeFrom: 70, hazeTo: 900, hazeMost: 0.55 } },
+  canal: {
+    day: { sun: [-128, 40], sunColour: [1.25, 1.06, 0.76], sky: [0.40, 0.48, 0.56], ground: [0.26, 0.21, 0.15] },
+    sunset: { sun: [-128, 15], sunColour: [1.15, 0.54, 0.24], sky: [0.40, 0.27, 0.30], ground: [0.22, 0.13, 0.09] },
+    night: { sun: [-128, 46], sunColour: [0.08, 0.10, 0.15], sky: [0.07, 0.08, 0.12], ground: [0.09, 0.06, 0.04] },
+    haze: { hazeFrom: 70, hazeTo: 900, hazeMost: 0.55 }, hazes: { day: [0.60, 0.72, 0.80], sunset: [0.66, 0.36, 0.26], night: [0.03, 0.045, 0.1] },
+  },
   home: {
+    sunset: { sun: [66, 13], sunColour: [0.62, 0.30, 0.15], sky: [0.62, 0.43, 0.30], ground: [0.36, 0.20, 0.11] },
     day: { sun: [52, 37], sunColour: [0.55, 0.43, 0.27], sky: [0.72, 0.60, 0.44], ground: [0.36, 0.23, 0.12] },
     night: { sun: [52, 60], sunColour: [0.24, 0.15, 0.07], sky: [0.36, 0.24, 0.13], ground: [0.20, 0.12, 0.06] },
   },
-  hospital: { day: { sun: [-48, 62], sunColour: [0.75, 0.66, 0.50], sky: [0.62, 0.64, 0.60], ground: [0.36, 0.32, 0.25] } },
-  surgeons: { day: { sun: [-48, 62], sunColour: [0.9, 0.8, 0.62], sky: [0.62, 0.64, 0.60], ground: [0.20, 0.34, 0.12] } },
+  hospital: {
+    day: { sun: [-48, 62], sunColour: [0.75, 0.66, 0.50], sky: [0.62, 0.64, 0.60], ground: [0.36, 0.32, 0.25] },
+    sunset: { sun: [-48, 48], sunColour: [0.62, 0.34, 0.17], sky: [0.50, 0.36, 0.27], ground: [0.30, 0.20, 0.13] },
+    night: { sun: [-48, 58], sunColour: [0.12, 0.13, 0.16], sky: [0.24, 0.21, 0.17], ground: [0.13, 0.15, 0.15] },
+  },
+  surgeons: {
+    day: { sun: [-48, 62], sunColour: [0.9, 0.8, 0.62], sky: [0.62, 0.64, 0.60], ground: [0.20, 0.34, 0.12] },
+    sunset: { sun: [-48, 48], sunColour: [0.85, 0.52, 0.28], sky: [0.52, 0.40, 0.30], ground: [0.20, 0.24, 0.08] },
+    night: { sun: [-48, 58], sunColour: [0.40, 0.30, 0.18], sky: [0.26, 0.24, 0.21], ground: [0.09, 0.14, 0.07] },
+  },
+  heart: { day: { sun: [208, 30], sunColour: [0.75, 0.66, 0.52], sky: [0.44, 0.38, 0.28], ground: [0.22, 0.22, 0.15] } },
   orbit: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
   space: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
   station: { day: { sun: [68, 52], sunColour: [0.50, 0.40, 0.27], sky: [0.74, 0.58, 0.40], ground: [0.42, 0.36, 0.22] } },
@@ -221,7 +236,7 @@ export async function makeTroupe(stage, scene) {
   function rain(x, y, r, bottom, top) {
     for (const [k, s] of [[1, 0], [0.93, 40]]) {
       const g = new THREE.CylinderGeometry(r * k, r * k, top - bottom, 72, 1, true);
-      const m = effect(g, `uniform float uHot; void main() {
+      const m = effect(g, `uniform float uHot; uniform vec3 uTint; void main() {
           if (behind(vPlace, 0.03)) discard;
           float a = atan(vLocal.z, vLocal.x) * ${(r * 26).toFixed(1)} + ${s.toFixed(1)}, h = vLocal.y;
           float col = floor(a), speed = 3.2 + 1.6 * hash(vec2(col, 3.0));
@@ -229,8 +244,9 @@ export async function makeTroupe(stage, scene) {
           float run = noise(vec2(col * 7.3, h * 1.1 + uTime * speed)) * 0.75 + noise(vec2(col * 3.1 + 20.0, h * 5.0 + uTime * speed * 1.25)) * 0.45;
           float o = strand * smoothstep(0.32, 0.92, run) * step(0.24, hash(vec2(col, 1.0)));
           vec3 c = mix(vec3(0.80, 0.90, 0.93), vec3(1.0), run);
-          c = mix(c, vec3(1.0, 0.83, 0.42), uHot * 0.65);
-          outColour = vec4(c, o * 0.42); }`, { uHot: heat('1').value });
+          c = mix(c * uTint, vec3(1.0, 0.83, 0.42), uHot * 0.65);
+          outColour = vec4(c, o * 0.42); }`, { uHot: heat('1').value, uTint: { value: new THREE.Vector3(1, 1, 1) } });
+      steps.push(() => { const s = mood.sunset || 0, n = mood.night || 0; m.material.uniforms.uTint.value.set(1 - 0.06 * s - 0.55 * n, 1 - 0.30 * s - 0.42 * n, 1 - 0.46 * s - 0.36 * n); });
       put(m, x, y, (top + bottom) / 2);
     }
     const pool = effect(new THREE.CircleGeometry(r * 1.75, 64).rotateX(-PI / 2), `void main() {
@@ -346,16 +362,17 @@ export async function makeTroupe(stage, scene) {
         dad.parts.armR.rotation.z = 0.42 + 0.10 * sin(t * 1.9); dad.parts.armR.rotation.y = 0.22 * cos(t * 1.9); dad.parts.armL.rotation.z = 0.35 + 0.04 * sin(t * 0.7); dad.parts.head.rotation.z = -0.22 + 0.05 * sin(t * 0.4);
       });
       // the teapot serves itself
-      const pot = get('teapot'), tea = effect(new THREE.CylinderGeometry(0.0045, 0.0032, 1, 8, 1, true).translate(0, -0.5, 0), 'void main() { if (behind(vPlace, 0.02)) discard; outColour = vec4(0.62, 0.30, 0.09, 0.9); }');
+      target('pot', get('teapot', 'pot'), 0.2, 0.1);
+      const pot = root.children.at(-1), tea = effect(new THREE.CylinderGeometry(0.0045, 0.0032, 1, 8, 1, true).translate(0, -0.5, 0), 'void main() { if (behind(vPlace, 0.02)) discard; outColour = vec4(0.62, 0.30, 0.09, 0.9); }');
       steps.push(t => {
         const u = wrap(t, 23), come = smooth(0, 3, u) * (1 - smooth(13, 16, u)), pour = smooth(4, 5.6, u) * (1 - smooth(10.5, 12, u));
         put(pot, 0.654 - 0.215 - 0.16 * (1 - come), 0.847, table + 0.005 + 0.25 * come + 0.006 * sin(t * 1.7) * come, 0); pot.rotation.z = -0.60 * pour;
         const a = -0.60 * pour, sx = 0.19 * cos(a) - 0.152 * sin(a), sy = 0.19 * sin(a) + 0.152 * cos(a);
         tea.visible = pour > 0.86; tea.position.set(pot.position.x + sx + 0.004, pot.position.y + sy, pot.position.z); tea.scale.set(1, max(0.01, pot.position.y + sy - (table + 0.045 - cz)), 1);
       });
-      const broom = get('broom');
+      const broom = get('broom', 'broom'); target('broom', broom, 0.42, 0.7);
       steps.push(t => { const s = t * 0.11, x = 2.55 + 0.75 * sin(s), y = -1.7 + 0.45 * sin(s * 1.7 + 1), w = sin(t * 1.9); put(broom, x + 0.10 * w, y, 0.012 + 0.012 * max(0, -cos(t * 1.9)), 0.5 * sin(s)); broom.rotation.z = -0.30 * w * 0.6; broom.rotation.x = 0.22; });
-      const book = get('book');
+      const book = get('book', 'book'); target('book', book, 0.34);
       steps.push(t => { put(book, 3.25, -2.93, 1.62 + 0.035 * sin(t * 0.8), rad(48) + 0.1 * sin(t * 0.3)); book.rotation.x = 0.5; const u = wrap(t, 7.5); book.parts.page.rotation.z = PI * smooth(5, 6.6, u) * 0.94 + 0.05; });
     },
 
@@ -421,6 +438,37 @@ export async function makeTroupe(stage, scene) {
         o.scale.setScalar(d(1.3, 2.2));
         const at = u => { const q = u / all, k = q * q * (3 - 2 * q), w = sin(PI * q); return [0, 1, 2].map(n => mix(a[n], b[n], k) + c[n] * w); };
         steps.push(t => { const u = wrap(t + s, all), p = at(u), n = at(min(all, u + 0.5)), h = hypot(n[0] - p[0], n[1] - p[1]) || 1; put(o, ...p, atan2(n[1] - p[1], n[0] - p[0])); o.rotation.z = atan2(n[2] - p[2], h); o.rotation.x = 0.12 * sin(t * 0.3 + s); const edge = smooth(0, 6, u) * (1 - smooth(all - 6, all, u)); o.visible = edge > 0.01; o.scale.setScalar(1.7 * max(0.01, edge)); });
+      }
+    },
+
+    // ---- the garden at the centre of the ring, where people, birds and water all float
+
+    heart() {
+      const d = dice(77), spin = new THREE.Quaternion(), axis = new THREE.Vector3();
+      for (let i = 0; i < 8; i++) {
+        const g = new THREE.Group(), p = get(`person${i % 8}`, 'people'), seed = d(0, 90), pace = d(0.018, 0.032);
+        const a = [d(-7, 7), d(-6, 3), d(20, 33)], r = [d(3, 6), d(3, 5.5), d(2, 5)], turn = new THREE.Vector3(d(-1, 1), d(-1, 1), d(-1, 1)).normalize();
+        root.add(g); g.add(p); p.position.y = -0.95;
+        steps.push(t => {
+          const u = t * pace + seed, x = a[0] + r[0] * sin(u * 1.0), y = a[1] + r[1] * sin(u * 1.31 + 2), z = a[2] + r[2] * sin(u * 0.83 + seed);
+          // never through the visitor
+          const from = [x - cx, y - cy, z - cz], near = hypot(...from), push = max(1, 3.4 / near);
+          put(g, cx + from[0] * push, cy + from[1] * push, cz + from[2] * push);
+          g.quaternion.setFromAxisAngle(turn, u * 1.7 + 0.4 * sin(t * 0.11 + seed));
+          live(p, t * 0.6, 0, seed); p.position.y = -0.95;
+          p.parts.armL.rotation.z = 0.7 + 0.35 * sin(t * 0.5 + seed); p.parts.armR.rotation.z = 0.55 + 0.35 * sin(t * 0.43 + seed * 2);
+        });
+        target('people', g, 0.9);
+      }
+      for (let i = 0; i < 9; i++) { const o = get('bird'), s = d(0, 60), c = [d(-6, 6), d(-3, 6), d(20, 34)], r = d(4, 9), v = d(0.10, 0.17) * (i % 2 ? 1 : -1), tip = d(-0.9, 0.9); o.scale.setScalar(0.42); steps.push(t => { const u = s + t * v, w = 0.6 * sin(t * 9 + s) * (0.35 + 0.65 * smooth(-0.3, 0.5, sin(t * 0.5 + s))); put(o, c[0] + r * cos(u), c[1] + r * sin(u) * cos(tip), c[2] + r * sin(u) * sin(tip), u + (v > 0 ? PI / 2 : -PI / 2)); o.rotation.x = tip; o.parts.wingL.rotation.x = -w; o.parts.wingR.rotation.x = w; }); }
+      wanderers(30, [-7, 6], [-14, 2], [21, 31], 2.2, 91);
+      // small drops of water drifting past the larger ones
+      const drop = `uniform float uHot; void main() { if (behind(vPlace, 0.01)) discard; vec3 v = normalize(cameraPosition - vPlace), n = normalize(vNormal), r = reflect(-v, n); float rim = pow(1.0 - max(0.0, dot(v, n)), 2.2), spark = pow(max(0.0, dot(r, normalize(vec3(-0.5, 0.75, 0.3)))), 60.0) + 0.5 * pow(max(0.0, dot(r, normalize(vec3(0.7, 0.3, 0.6)))), 40.0);
+        vec3 c = mix(vec3(0.10, 0.36, 0.40), vec3(0.72, 0.93, 0.95), rim); c = mix(c, vec3(1.0, 0.8, 0.4), uHot * 0.5); outColour = vec4(c + spark, 0.42 + 0.5 * rim + spark); }`;
+      for (let i = 0; i < 26; i++) {
+        const size = 0.05 + 0.20 * d() ** 3, s = d(0, 90), c = [d(-6, 5), d(-13, 2), d(21, 30)], w = effect(new THREE.SphereGeometry(1, 28, 20), drop, { uHot: heat('1').value });
+        steps.push(t => { const u = t * 0.05 + s; put(w, c[0] + 1.6 * sin(u), c[1] + 1.4 * sin(u * 1.3 + 1), c[2] + 1.2 * sin(u * 0.8 + s)); const k = 0.09 * sin(t * 2.1 + s); w.scale.set(size * (1 + k), size * (1 - k), size * (1 + 0.5 * k)); });
+        if (size > 0.1) target('1', w, size);
       }
     },
 
@@ -577,12 +625,13 @@ export async function makeTroupe(stage, scene) {
 if (l.hazes) light.uHaze.value.set(...[0, 1, 2].map(i => Object.keys(l.hazes).reduce((n, k) => n + l.hazes[k][i] * (weights[k] || 0), 0)));
     },
     // the nearest moving thing in a direction, if any
-    hit(d, slack) {
+    hit(d, slack, eye) {
       let found = null, near = Infinity;
       for (const h of hits) {
         if (h.when && !h.when()) continue;
         h.o.getWorldPosition(at);
         at.y += h.lift;
+        if (eye) { at.x -= eye[0]; at.y -= eye[1]; at.z -= eye[2]; }
         const along = at.dot(d);
         if (along <= 0 || along > near) continue;
         if (Math.sqrt(max(0, at.lengthSq() - along * along)) < h.r + along * slack) { found = h.id; near = along; }

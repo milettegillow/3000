@@ -8,6 +8,7 @@
 //         how far away the thing is in metres, and the share of that left when this place takes
 //         over. rest is where to look in the parent after zooming back out
 // enter   where the flight comes in, in metres from the camera, and where it is looking then
+// inside  an x in the corner leads back out
 // signs   labels on the places you can go: where they are (turn and tilt)
 // hints   said when a visitor pauses, if they haven't been to that place yet. {in}, {out} and
 //         {click} become the right words for a mouse or a touch screen
@@ -41,7 +42,7 @@ export const scenes = [
     start: { turn: -4, tilt: -16 },
     from: { scene: 'orbit', turn: 10.75, tilt: -9.2, far: 1690, left: 0.05, rest: { turn: 3, tilt: -5 } },
     enter: { forward: -330, up: 560, tilt: -46 },
-    signs: [{ text: 'Canal street', go: 'canal', at: [2.5, -32] }],
+    signs: [{ text: 'Canal street', go: 'canal', at: [2.5, -32], far: 330 }],
     hints: [{ unless: 'canal', text: '{in} to visit a street in London.' }, { unless: 'orbit', text: '{out} to see Earth from space.' }],
     says: { night: { text: 'London\u2019s population has stabilised at roughly 12 million people. AI and robots do most of the work and don\u2019t need the lights on, so there\u2019s far less light pollution and you can see the stars.', look: { tilt: 13 } } },
     water: 2,
@@ -61,7 +62,7 @@ export const scenes = [
     start: { turn: 0, tilt: 2 },
     from: { scene: 'london', turn: 2.5, tilt: -38.5, far: 330, left: 0.09, rest: { turn: -4, tilt: -17 } },
     enter: { forward: -1, up: 19, tilt: -22 },
-    signs: [{ text: 'Home', go: 'home', at: [-33.3, 20.5] }, { text: 'Hospital', go: 'hospital', at: [32.3, 9.5] }],
+    signs: [{ text: 'Home', go: 'home', at: [-33.3, 20.5], far: 30 }, { text: 'Hospital', go: 'hospital', at: [32.3, 9.5], far: 29 }],
     hints: [{ unless: 'hospital', text: '{click} the hospital to go inside.' }, { unless: 'home', text: '{click} the open window to go inside.' }, { unless: 'orbit', text: '{out} to see London from above, then Earth.' }],
     water: 3,
     touch: {
@@ -76,6 +77,7 @@ export const scenes = [
     id: 'home',
     alt: 'A round living room high in a garden tower. A tree grows inside, plants fall around the pointed windows, and a green fire burns under a copper hood.',
     pictures: { day: 'home-day', night: 'home-evening' },
+    inside: true,
     map: 'home',
     camera: { at: [-1.35, -1.55, 1.6], facing: 70.74 },
     start: { turn: 6, tilt: 0 },
@@ -86,6 +88,9 @@ export const scenes = [
       1: { note: 'There\u2019s plenty of technology in this room, but you can\u2019t see it. There are no screens and nothing to switch on. The home notices what you need and does it before you ask, then stays out of your way.' },
       4: { note: 'Coloured flames are in fashion at the moment. The fire burns hydrogen, which gives off water vapour instead of smoke, and a little copper turns it green.' },
       5: { note: 'Every home uses biophilic design, which means it\u2019s built around plants, daylight and natural materials. People spent most of their history living outdoors, and we feel better when home looks a bit more like that.' },
+      broom: { note: 'A dishwasher could wash the plates, but you still had to load it, unload it and put everything away. That last little bit of every chore was the slow part, so now the house does it.' },
+      book: { note: 'Everything in this home looks after itself. The broom comes out when the floor needs it, the teapot pours when your cup is empty, and books find their own way back to the shelf.' },
+      pot: { same: 'book' },
       fireflies: { note: 'Small robots do the housework. They\u2019re designed to look like fireflies because it\u2019s beautiful, and because the light means they never startle anyone.' },
     },
   },
@@ -93,12 +98,13 @@ export const scenes = [
     id: 'hospital',
     alt: 'A hospital that feels like a spa. Water falls from an open roof into a warm pool, surrounded by living walls and beds under curved wooden leaves.',
     pictures: { day: 'hospital' },
+    inside: true,
     map: 'hospital',
     camera: { at: [0.35, -4.15, 1.72], facing: 92.15 },
     start: { turn: 0, tilt: 3 },
     from: { scene: 'canal', turn: 32.3, tilt: -2.4, far: 32, left: 0.03, rest: { turn: 20, tilt: 4 } },
     enter: { forward: -1.5, up: 0.25, tilt: 3 },
-    signs: [{ text: 'Surgeons', go: 'surgeons', at: [-167, -10] }],
+    signs: [{ text: 'Surgeons', go: 'surgeons', at: [-167, -10], far: 2 }],
     hints: [{ unless: 'surgeons', text: 'Drag to look behind you, and {click} the leaf to meet the surgeons.' }, { unless: 'home', text: '{out} to go back to the street.' }],
     water: 6,
     touch: {
@@ -113,6 +119,7 @@ export const scenes = [
     id: 'surgeons',
     alt: 'The view from the surface of a leaf, where tiny gold surgeons walk past a daisy as tall as a house.',
     pictures: { day: 'surgeons' },
+    inside: true,
     oneSize: true,
     map: 'surgeons',
     camera: { at: [-0.004, -6.004, 0.979], facing: 84.09 },
@@ -135,14 +142,14 @@ export const scenes = [
     from: { scene: 'space', turn: -19, tilt: 7 },
     behind: 'space',
     globe: [640, -1070, -3210, 1800],
-    signs: [{ text: 'London', go: 'london', at: [10.75, -8] }, { text: 'Garden ring', go: 'station', at: [-25, 22] }],
+    signs: [{ text: 'London', go: 'london', at: [10.75, -8], far: 1690 }, { text: 'Garden ring', go: 'station', at: [-25, 22], far: 780 }],
     hints: [{ unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'mars', text: '{out} to travel to Mars.' }],
     says: { hello: { text: 'It took centuries, but the climate settled. We stopped burning fuel, took the carbon back out of the air, and learned to live with higher seas.' } },
     touch: {
       1: { go: 'london' },
-      2: { note: 'These pods are small villages. People first came to work in the hotels nearby, and some of them decided to stay.' },
+      2: { note: 'Each pod spins like a rolling pin, which presses everyone to the ground inside. The ground wraps all the way round, so you can look up and see your neighbours\u2019 rooftops.' },
       ring: { go: 'station' },
-      rings: { note: 'There are hundreds of rings around Earth. They started as hotels, then the staff moved in, and now anyone can buy a home on one.' },
+      rings: { note: 'There are hundreds of rings around Earth. Some are hotels and some are second homes.' },
     },
   },
   {
@@ -157,6 +164,8 @@ export const scenes = [
     from: { scene: 'orbit', turn: -31.5, tilt: 14, far: 780, left: 0.2, rest: { turn: -8, tilt: 0 } },
     enter: { forward: 0, up: 15, tilt: -7 },
     hints: [{ unless: 'mars', text: '{out} twice to travel to Mars.' }],
+    inside: true,
+    says: { hello: { text: 'The sun rises every few hours up here, so the glass roof keeps its own time. It scatters the light into a blue sky by day, turns gold in the evening, then clears at night so you can see the stars.' } },
     water: 5,
     touch: {
       1: { note: 'The buildings go all the way from the floor to the roof, so they hold the ring together. If something goes wrong, any section can be sealed off.' },
@@ -175,7 +184,7 @@ export const scenes = [
     camera: { at: [0, 0, 0], facing: 90 },
     start: { turn: 0, tilt: 0 },
     from: null,
-    signs: [{ text: 'Mars', go: 'mars', at: [9, 16] }, { text: 'Earth', go: 'orbit', at: [-19, 11.5] }],
+    signs: [{ text: 'Mars', go: 'mars', at: [9, 16], far: 250 }, { text: 'Earth', go: 'orbit', at: [-20, 10.5], far: 400 }],
     hints: [{ unless: 'mars', text: '{in} to land on Mars.' }, { unless: 'orbit', text: '{click} Earth to go there.' }],
     touch: { globe: { go: 'mars' }, earth: { go: 'orbit' } },
   },
@@ -192,7 +201,7 @@ export const scenes = [
     earth: [62.5, 23],
     from: { scene: 'space', turn: 9, tilt: -3, far: 174, left: 0.045 },
     enter: { forward: 0, up: 38, tilt: -24 },
-    signs: [{ text: 'Largest bell', go: 'dome', at: [-10, 24] }],
+    signs: [{ text: 'Largest bell', go: 'dome', at: [-10, 24], far: 220 }],
     hints: [{ unless: 'dome', text: '{click} the largest bell to go inside.' }],
     says: {
       hello: { text: 'People live on Mars too. A day here is about 40 minutes longer than on Earth, but a year lasts 687 days, so your birthday comes round about half as often.' },
@@ -218,6 +227,7 @@ export const scenes = [
     more: 'worlds',
     camera: { at: [0, -135.45, 32.198], facing: 90 },
     ground: 'dome-ground',
+    inside: true,
     start: { turn: 0, tilt: -3 },
     from: { scene: 'mars', turn: -10, tilt: 9, far: 195, left: 0.12, rest: { turn: -4, tilt: 6 } },
     enter: { forward: -17, up: 5, tilt: -6 },
