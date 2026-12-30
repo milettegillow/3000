@@ -1,25 +1,19 @@
-import { opening, welcome, scenes, sceneById, childrenOf, timesOf, pictureFor } from './scenes.js';
+import { opening, welcome, tutorial, scenes, sceneById, childrenOf, timesOf, pictureFor } from './scenes.js';
 import { createStage } from './stage.js';
 import { makeTroupe } from './actors.js';
 
 const BURN = 3.8;            // seconds
 const FADE = 1.6;            // between times of day
 const SOFT_FADE = 1;         // crossfades that replace the burn and zoom
-const MAX_SCALE = 6;         // how far a place is enlarged by the time it is lost in mist
-const CHILD_SCALE = 1.25;    // how enlarged the next one is when the mist parts
-// milestones on the way from a parent (0) to a child (1)
-const MIST_FROM = 0.6, MIST_FULL = 0.76, SWAP = 0.8, MIST_THIN = 0.84;
-const WAIT_AT = 0.55;        // held here while the next place is still loading
-const KEY_STOPS = [0, 0.3, 0.55, 1];
-const WHEEL_TRAVEL = 1100;   // pixels of scrolling from one place to the next
-const PINCH_GAIN = 1.4;
+// milestones on the way from a parent (0) to a child (1): the two views overlap while both move
+const FADE_FROM = 0.44, FADE_TO = 0.62, SWAP = 0.53;
+const WAIT_AT = 0.4;         // held here while the next place is still loading
+const WHEEL_TRAVEL = 1300;   // pixels of scrolling from one place to the next
+const PINCH_FULL = 5;        // how far apart two fingers go for the whole journey
 const TILT_MOST = 1.35;
-
-const MIST = {
-  day:    { light: [0.985, 0.99, 1.0],  shade: [0.80, 0.85, 0.89] },
-  sunset: { light: [1.0, 0.885, 0.775], shade: [0.90, 0.66, 0.56] },
-  night:  { light: [0.20, 0.275, 0.47], shade: [0.045, 0.075, 0.18] },
-};
+const NOTE_LEAST = 8;        // seconds a note stays before another place may replace it
+const NOTE_MOST = 25;        // and one older than this closes on arriving somewhere new
+const HINT_AFTER = 9;        // seconds without doing anything
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -29,7 +23,7 @@ const rad = d => d * Math.PI / 180;
 const turnTo = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a));   // the short way round
 
 const $ = id => document.getElementById(id);
-const stageEl = $('stage'), burnButton = $('burn'), prompt = $('prompt'), times = $('times'), announce = $('announce'), note = $('note'), noteText = $('note-text'), list = $('list');
+const stageEl = $('stage'), burnButton = $('burn'), prompt = $('prompt'), times = $('times'), announce = $('announce'), note = $('note'), noteText = $('note-text'), list = $('list'), hint = $('hint'), hintText = $('hint-text'), signsEl = $('signs'), zoomEl = $('zoom'), inButton = $('zoom-in'), outButton = $('zoom-out');
 const timeButtons = [...times.querySelectorAll('button')];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const byTouch = matchMedia('(hover: none)');
@@ -42,6 +36,10 @@ let scene = sceneById(opening.reveals);
 let edge = null;             // { parent, child } while between two places
 let pos = 0, speed = 0, target = 0;
 let settling = false;
+let heading = 0;             // which way along the edge the last push went
+let onward = null;           // somewhere further on, when a click leads through another place
+let arrivedFrom = null;
+const visited = new Set([opening.reveals]);
 let swap = null;             // { from, to, t } for the reduced motion crossfade
 
 let time = 'day';            // the visitor's choice
@@ -77,6 +75,7 @@ function tick() {
   clock += soft() ? dt * 0.35 : dt;
   stepBurn(dt); stepFade(dt); stepSwap(dt); stepZoom(dt); stepSpin(dt); stepLean(dt); stepGlow(dt);
   draw(dt);
+  stepSigns(); stepHint();
   showTimes();
 }
 
@@ -86,31 +85,48 @@ const shownScene = () => (edge ? (onChildSide() ? edge.child : edge.parent) : sc
 // how much of the view is above and below the middle: wide on a laptop, tall on a phone
 const reachNow = () => clamp(0.86 / stage.aspect, 0.42, 0.72);
 
-function viewNow() {
-  const s = shownScene();
-  let scale = 1, { turn, tilt } = looks[s.id];
-  if (edge && !onChildSide()) {
-    const way = pos / SWAP, k = smooth(0, 0.9, way), to = edge.child.from;
-    scale = MAX_SCALE ** way;
-    turn = mix(turn, turnTo(turn, rad(to.turn)), k);
-    tilt = mix(tilt, rad(to.tilt), k);
-  } else if (edge) {
-    const left = 1 - (pos - SWAP) / (1 - SWAP);
-    scale = 1 + (CHILD_SCALE - 1) * left * left;
+// A direction in a scene, as the stage counts them: y is up.
+const ray = (s, turn, tilt) => { const a = rad(s.camera.facing) - turn; return [Math.cos(a) * Math.cos(tilt), Math.sin(tilt), -Math.sin(a) * Math.cos(tilt)]; };
+const along = (v, n) => v.map(c => c * n);
+const plus = (a, b) => a.map((c, i) => c + b[i]);
+const unit = v => along(v, 1 / Math.hypot(...v));
+
+// Between Earth and Mars both views show the same Earth, so it only ever shrinks or grows.
+// These are its place in each, and how big a metre of the first is in the second.
+const EARTH = { near: [640, -1070, -3210], far: 400, turn: rad(-20), tilt: rad(7), scale: 14 / 1800 };
+EARTH.close = Math.hypot(...EARTH.near);
+EARTH.dir = unit(EARTH.near);
+const earthAway = p => EARTH.close * (EARTH.far / EARTH.scale / EARTH.close) ** smooth(1, 0, p);
+
+// Where the visitor is in the outer place on the way in, and which way they look.
+function parentPose() {
+  const { parent, child } = edge, to = child.from, look = looks[parent.id];
+  if (child.id === 'orbit') {
+    const back = smooth(FADE_FROM, 0, pos), there = ray(parent, EARTH.turn, EARTH.tilt), mine = looks.orbit;
+    const seen = unit(EARTH.dir.map((c, i) => mix(c, there[i], back)));
+    return { eye: plus(along(there, EARTH.far), along(seen, -earthAway(pos) * EARTH.scale)), turn: mix(mine.turn, turnTo(mine.turn, look.turn), back), tilt: mix(mine.tilt, look.tilt, back) };
   }
-  if (phase === 'exploring' || phase === 'opening') { turn += lean.x * 0.035 / scale; tilt -= lean.y * 0.022 / scale; }
-  return { turn, tilt: clamp(tilt, -1.5, 1.5), reach: reachNow() / scale, scale };
+  // equal scrolling brings the thing nearer by equal shares, so it feels like one steady zoom
+  const w = clamp(pos / FADE_TO, 0, 1), gone = to.far * (1 - to.left ** (w ** 1.25)), k = smooth(0, 0.62, w);
+  return { eye: along(ray(parent, rad(to.turn), rad(to.tilt)), gone), turn: mix(look.turn, turnTo(look.turn, rad(to.turn)), k), tilt: mix(look.tilt, rad(to.tilt), k) };
 }
 
-function mistNow() {
-  const at = swap ? null : edge && pos > MIST_FROM ? pos : null;
-  if (at == null) return null;
-  const cover = smooth(MIST_FROM, MIST_FULL, at) * (1 - smooth(MIST_THIN, 1, at));
-  const own = edge.child.mist;
-  if (own) return { cover, travel: at, light: own.light, shade: own.shade };
-  const blend = key => [0, 1, 2].map(i => Object.keys(MIST).reduce((n, t) => n + MIST[t][key][i] * weights[t], 0));
-  return { cover, travel: at, light: blend('light'), shade: blend('shade') };
+// The same for the inner place, which is entered from a little way off.
+function childPose() {
+  const { child } = edge, look = looks[child.id], e = child.enter;
+  if (child.id === 'orbit') return { eye: along(EARTH.dir, EARTH.close - earthAway(pos)), ...look };
+  const left = 1 - clamp((pos - FADE_FROM) / (1 - FADE_FROM), 0, 1), away = left ** 1.9, k = smooth(0, 0.92, left);
+  const start = rad(child.start.turn), eye = e.out ? along(ray(child, rad(e.from[0]), rad(e.from[1])), e.out * away) : plus(along(ray(child, start, 0), e.forward * away), [0, e.up * away, 0]);
+  return { eye, turn: mix(look.turn, turnTo(look.turn, rad(e.turn ?? child.start.turn)), k), tilt: mix(look.tilt, rad(e.tilt), k) };
 }
+
+function finish(pose) {
+  let { eye = null, turn, tilt } = pose;
+  if (phase === 'exploring' || phase === 'opening') { turn += lean.x * 0.035; tilt -= lean.y * 0.022; }
+  return { eye, turn, tilt: clamp(tilt, -1.5, 1.5), reach: reachNow() };
+}
+
+const viewNow = () => finish(!edge ? looks[scene.id] : onChildSide() ? childPose() : parentPose());
 
 function worldOf(s, share = 1) {
   const sum = {};
@@ -118,22 +134,31 @@ function worldOf(s, share = 1) {
   return {
     layers: Object.entries(sum).map(([name, weight]) => ({ name, weight })),
     map: s.map, facing: s.camera.facing, water: s.water, waterToo: s.waterToo, waterSize: { london: 14, canal: 3, dome: 5, station: 1.3 }[s.id] ?? 2.2,
-    near: { surgeons: 0.0008, london: 2, scifi: 2, orbit: 2, mars: 0.1, dome: 0.1 }[s.id] ?? 0.08,
+    near: { surgeons: 0.0008, london: 2, scifi: 2, orbit: 2, mars: 0.1, dome: 0.1, space: 0.05 }[s.id] ?? 0.08, empty: s.empty, behind: s.behind, globe: s.globe,
     models: troupes.get(s.id), glow: s === shownScene() ? glow : null,
   };
 }
 
 function draw(dt) {
-  const shown = phase === 'loading' || phase === 'opening' ? opening : shownScene();
-  const view = viewNow();
-  troupes.get(shown.id)?.update(clock, weights, glow);
+  const early = phase === 'loading' || phase === 'opening';
+  let first = early ? opening : scene, view = null, next = null;
+  if (swap) {
+    first = swap.from;
+    view = finish(looks[first.id]);
+    next = { scene: swap.to, view: finish(looks[swap.to.id]), share: ease(swap.t) };
+  } else if (edge) {
+    const share = smooth(FADE_FROM, FADE_TO, pos), outer = share < 1 && { scene: edge.parent, view: finish(parentPose()) }, inner = share > 0 && { scene: edge.child, view: finish(childPose()), share };
+    ({ scene: first, view } = outer || inner);
+    if (outer && inner) next = inner;
+  } else view = finish(looks[scene.id]);
+  troupes.get(first.id)?.update(clock, weights, glow);
+  if (next) troupes.get(next.scene.id)?.update(clock, weights, glow);
   if (phase === 'burning') troupes.get(opening.id)?.update(clock, { day: 1 }, {});
-  let world = worldOf(shown);
-  if (swap) { world = worldOf(ease(swap.t) < 0.5 ? swap.from : swap.to); }
   stage.render({
-    world, sheet: phase === 'burning' ? worldOf(opening) : null, view, dt, time: clock,
-    mist: swap ? { cover: 1 - Math.abs(1 - 2 * ease(swap.t)), travel: 0, light: MIST.day.light, shade: MIST.day.light } : mistNow(),
-    burn: phase === 'burning' ? burnT : null,
+    world: worldOf(first), view, dt, time: clock,
+    next: next && { world: worldOf(next.scene), view: next.view, share: next.share },
+    rush: edge && !soft() ? clamp(Math.abs(speed) * 3.2, 0, 1) * Math.sin(Math.PI * pos) : 0,
+    sheet: phase === 'burning' ? worldOf(opening) : null, burn: phase === 'burning' ? burnT : null,
   });
 }
 
@@ -166,7 +191,8 @@ function stepBurn(dt) {
   say(scene);
   sharpen();
   tend();
-  setTimeout(() => openNote(welcome, null), 900);
+  setTimeout(() => { if (!edge && scene.id === opening.reveals) openNote(welcome, null); }, 900);
+  setTimeout(() => { if (!edge && scene.id === opening.reveals) showHint(tutorial); }, 1500);
   if (burnByKeys) setTimeout(() => note.focus(), 1000);
 }
 
@@ -179,6 +205,8 @@ function speak(kind, s, wait) {
   const still = () => scene === s && !edge && !swap && phase === 'exploring' && (kind === 'hello' || time === kind);
   setTimeout(() => {
     if (!still() || said.has(key)) return;
+    // whatever they are reading gets its time first
+    if (noteShown() && clock - noteAt < NOTE_LEAST) { speak(kind, s, 500); return; }
     said.add(key);
     openNote(it.text, null, !!it.look);
   }, wait);
@@ -235,7 +263,7 @@ function stepFade(dt) {
 
 function showTimes() {
   const s = swap ? swap.to : shownScene(), has = timesOf(s);
-  const show = phase === 'exploring' && has.length > 1 && !(edge && pos > WAIT_AT + 0.03);
+  const show = phase === 'exploring' && has.length > 1 && !edge;
   if (show) {
     const picked = has.includes(time) ? time : 'day';
     for (const b of timeButtons) { b.hidden = !has.includes(b.dataset.time); b.setAttribute('aria-pressed', String(b.dataset.time === picked)); }
@@ -262,7 +290,7 @@ function stepGlow(dt) {
   if (settled && mouse && !dragging) hover = thingAt(mouse.x, mouse.y); else if (!settled) hover = null;
   stageEl.style.cursor = dragging ? 'grabbing' : hover ? 'pointer' : phase === 'exploring' ? 'grab' : '';
   // now and then, everything that can be touched glimmers once
-  if (!settled || note.classList.contains('shown')) { pulse = null; quietSince = clock; }
+  if (!settled) { pulse = null; quietSince = clock; }
   else if (!pulse && clock - quietSince > (pulse === null && glimmered !== scene.id ? 1.4 : 13)) { pulse = { t: 0 }; glimmered = scene.id; }
   if (pulse && (pulse.t += dt / 2.6) >= 1) { pulse = null; quietSince = clock; }
   const shimmer = pulse ? Math.sin(Math.PI * pulse.t) ** 2 * 0.62 : 0;
@@ -282,27 +310,105 @@ function touchThing(thing, x, y) {
   else openNote(thing.note, { x, y });
 }
 
+// Notes stay until they are closed, or another one opens. They begin beside the thing they
+// are about, or in the middle, and move to the corner when the visitor carries on.
+let noteAt = 0, notePlace = 'middle', noteThing = null;
+const noteShown = () => note.classList.contains('shown');
+
 function openNote(text, at, low = false) {
+  const was = noteShown();
   noteText.textContent = text;
+  notePlace = at ? 'thing' : low ? 'low' : 'middle';
+  noteThing = at;
+  noteAt = clock;
+  hideHint();
+  if (!was) note.classList.add('still');       // appears where it belongs, without sliding there
   note.classList.toggle('middle', !at);
-  note.classList.toggle('low', low);
-  note.style.left = note.style.top = '';
+  placeNote();
+  note.offsetWidth;
+  note.classList.remove('still');
   note.classList.add('shown');
   note.inert = false;
-  if (!at) return;
-  const gap = 22, edgeGap = 16, w = note.offsetWidth, h = note.offsetHeight;
-  let x = at.x + gap, y = at.y - h / 2;
-  if (x + w > innerWidth - edgeGap) x = at.x - gap - w;
-  if (x < edgeGap) { x = clamp(at.x - w / 2, edgeGap, innerWidth - w - edgeGap); y = at.y + gap + h > innerHeight - 100 ? at.y - gap - h : at.y + gap; }
-  note.style.left = `${x}px`;
-  note.style.top = `${clamp(y, edgeGap, innerHeight - h - edgeGap)}px`;
+}
+
+function placeNote() {
+  const gap = 22, side = innerWidth > 560 ? 28 : 16, foot = innerWidth > 1100 ? 28 : 100, w = note.offsetWidth, h = note.offsetHeight;
+  let x = (innerWidth - w) / 2, y = (innerHeight - h) / 2;
+  if (notePlace === 'low') y = innerHeight - h - 112;
+  if (notePlace === 'corner') { x = side; y = innerHeight - h - foot; }
+  if (notePlace === 'thing') {
+    const at = noteThing;
+    x = at.x + gap; y = at.y - h / 2;
+    if (x + w > innerWidth - side) x = at.x - gap - w;
+    if (x < side) { x = clamp(at.x - w / 2, side, innerWidth - w - side); y = at.y + gap + h > innerHeight - 100 ? at.y - gap - h : at.y + gap; }
+    y = clamp(y, side, innerHeight - h - side);
+  }
+  note.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+// Out of the way, but still there to read.
+function tuckNote() {
+  if (!noteShown() || notePlace === 'corner') return;
+  notePlace = 'corner';
+  note.classList.remove('middle');
+  placeNote();
 }
 
 function closeNote() {
-  if (!note.classList.contains('shown')) return false;
+  if (!noteShown()) return false;
   note.classList.remove('shown');
   note.inert = true;
+  idleFrom = clock;
   return true;
+}
+
+// ---------------------------------------------------------------- signs and hints
+
+const signs = scenes.flatMap(s => (s.signs || []).map(sign => {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.textContent = sign.text;
+  el.addEventListener('click', () => travelTo(sceneById(sign.go)));
+  signsEl.append(el);
+  return { ...sign, scene: s, el, side: 0 };
+}));
+
+// Puts each sign on the thing it names, or at the edge of the window nearest to it.
+function stepSigns() {
+  const live = phase === 'exploring' && !edge && !swap, view = live && viewNow();
+  for (const s of signs) {
+    const on = live && s.scene === scene;
+    if (on !== s.on) { s.on = on; s.el.classList.toggle('shown', on); s.el.inert = !on; s.wide = s.el.offsetWidth; s.tall = s.el.offsetHeight; }
+    if (!on) continue;
+    const across = turnTo(0, rad(s.at[0]) - view.turn), t = rad(s.at[1]), c = Math.cos(t), ahead = c * Math.cos(across) * Math.cos(view.tilt) + Math.sin(t) * Math.sin(view.tilt);
+    const right = c * Math.sin(across), up = Math.sin(t) * Math.cos(view.tilt) - c * Math.cos(across) * Math.sin(view.tilt);
+    let x = ahead > 0.05 ? (right / ahead / view.reach / stage.aspect + 1) / 2 * stage.width : right > 0 ? 1e5 : -1e5;
+    let y = ahead > 0.05 ? (1 - up / ahead / view.reach) / 2 * stage.height : stage.height * 0.42;
+    const half = s.wide / 2 + 12, side = x < half - 12 ? -1 : x > stage.width - half + 12 ? 1 : 0;
+    if (side !== s.side) { s.side = side; s.el.dataset.side = side < 0 ? 'left' : side > 0 ? 'right' : ''; }
+    x = clamp(x, half, stage.width - half);
+    y = clamp(y, 40, stage.height - (side ? 260 : hint.classList.contains('shown') ? 230 : 130));
+    s.el.style.transform = `translate(${x - s.wide / 2}px, ${y - s.tall / 2}px)`;
+  }
+}
+
+const words = text => {
+  const t = byTouch.matches ? { in: 'Spread two fingers', out: 'Pinch', click: 'Tap' } : { in: 'Scroll in', out: 'Scroll out', click: 'Click' };
+  return text.replace(/\{(\w+)\}/g, (all, k, at) => { const w = k === 'outsmall' ? (byTouch.matches ? 'pinch' : 'out') : t[k]; return at && !/[.] $/.test(text.slice(0, at)) ? w.toLowerCase() : w; });
+};
+let idleFrom = 0;
+function showHint(text) { hintText.textContent = words(text); hint.classList.add('shown'); }
+function hideHint() { hint.classList.remove('shown'); idleFrom = clock; }
+
+// When someone pauses, points out a place they haven't been to yet.
+function stepHint() {
+  const live = phase === 'exploring' && !edge && !swap, has = live && { in: !!nearestChild(scene), out: !!scene.from || arrivedFrom === 'mars' };
+  zoomEl.classList.toggle('shown', phase === 'exploring');
+  if (live) { inButton.disabled = !has.in; outButton.disabled = !has.out; }
+  if (!live) { if (hint.classList.contains('shown')) hideHint(); idleFrom = clock; return; }
+  if (hint.classList.contains('shown') || clock - idleFrom < HINT_AFTER || (noteShown() && clock - noteAt < 14) || (noteShown() && innerWidth < 900)) return;
+  const next = scene.hints?.find(h => !visited.has(h.unless));
+  if (next) showHint(next.text); else idleFrom = clock;
 }
 
 // ---------------------------------------------------------------- zooming
@@ -311,7 +417,7 @@ function closeNote() {
 const ready = s => stage.hasMap(s.map) && troupes.has(s.id) && Object.entries(weights).every(([t, w]) => !w || stage.hasPicture(pictureFor(s, t)));
 
 const WHEEL_QUIET = 200;     // a pause this long ends a gesture
-const SETTLE_AFTER = 380;
+const SETTLE_AFTER = 150;
 let wheelAt = -1e9, inputAt = -1e9;
 let ignoring = false;        // the rest of a gesture that has already reached a place
 let pinching = false;
@@ -332,28 +438,36 @@ function enterEdge(direction, child = null) {
     if (!child) return false;
     edge = { parent: scene, child };
     pos = target = 0;
-  } else {
-    const parent = scene.from && sceneById(scene.from.scene);
-    if (!parent) return false;
+  } else if (scene.from) {
+    const parent = sceneById(scene.from.scene), rest = scene.from.rest || (parent.id === 'space' ? parent.start : scene.from);
     edge = { parent, child: scene };
-    looks[parent.id] = { turn: rad(scene.from.turn), tilt: rad(scene.from.tilt) };
+    looks[parent.id] = { turn: rad(rest.turn), tilt: rad(rest.tilt) };
     pos = target = 1;
-  }
-  closeNote();
+  } else if (scene.id === 'space' && arrivedFrom === 'mars') {
+    // leaving Mars behind, the next thing out there is Earth
+    edge = { parent: scene, child: sceneById('orbit'), flip: true };
+    pos = target = 0;
+  } else return false;
+  tuckNote();
+  hideHint();
   spin.turn = spin.tilt = 0;
   speed = 0;
   return true;
 }
 
-function travelTo(child) {
-  closeNote();
-  if (soft()) { crossTo(1, child); return; }
-  if (!enterEdge(1, child)) return;
-  target = limit(1);
+// Goes to a place, through any others on the way.
+function travelTo(place) {
+  if (phase !== 'exploring' || edge || swap || place === scene) return;
+  const inward = place.from?.scene === scene.id;
+  onward = inward || scene.from?.scene === place.id ? null : place;
+  if (soft()) { crossTo(1, place); return; }
+  if (!enterEdge(inward ? 1 : -1, place)) return;
+  heading = pos ? -1 : 1;
+  target = limit(pos ? 0 : 1);
   settling = true;
 }
 
-const limit = t => clamp(t, ready(edge.parent) ? 0 : 1, ready(edge.child) ? 1 : WAIT_AT);
+const limit = t => clamp(t, ready(edge.parent) ? 0 : FADE_TO, ready(edge.child) ? 1 : WAIT_AT);
 
 // amount is a share of the journey between two places, positive to go in
 function zoomBy(amount) {
@@ -364,6 +478,9 @@ function zoomBy(amount) {
     return;
   }
   if (!enterEdge(Math.sign(amount))) return;
+  if (edge.flip) amount = -amount;
+  onward = null;
+  heading = Math.sign(amount);
   // changing direction, or interrupting a settle, takes effect at once
   if (settling || (target - pos) * amount < 0) target = pos;
   settling = false;
@@ -377,19 +494,15 @@ function settle() {
   if (!edge || pinching) return;
   const rest = performance.now() - inputAt;
   if (rest < SETTLE_AFTER - 20) { settleTimer = setTimeout(settle, SETTLE_AFTER - rest); return; }
-  if (target > MIST_FROM - 0.02 && target < 1) {
-    target = target >= SWAP ? 1 : 0;
-    settling = true;
-  }
+  // carries on the way they were going, unless they barely moved
+  target = limit(heading > 0 ? (pos > 0.07 ? 1 : 0) : (pos < 0.93 ? 0 : 1));
+  settling = true;
 }
 
 function stepZoom(dt) {
   if (!edge) return;
-  if (settling && target > 0 && target < 1 && ready(edge.child)) target = 1;   // was waiting for it to load
-  const pull = settling ? 4.5 : 8;
-  // slower through the cloud, so there is time to fall through it
-  const inCloud = smooth(MIST_FROM - 0.12, MIST_FROM, pos);
-  const top = mix(settling ? 0.5 : 0.85, 0.34, inCloud);
+  if (settling && target > 0 && target < 1) target = limit(heading > 0 ? 1 : 0);   // was waiting for it to load
+  const pull = settling ? 3.2 : 7, top = settling ? 0.3 : 0.6;
   const steps = Math.ceil(dt / 0.008), h = dt / steps;
   for (let i = 0; i < steps; i++) {
     speed += (pull * pull * (target - pos) - 2 * pull * speed) * h;
@@ -405,7 +518,8 @@ function stepZoom(dt) {
 
 function arrive(next) {
   const changed = next !== scene;
-  if (changed && edge) { delete cameFrom[next.id]; if (next === edge.parent) cameFrom[next.id] = edge.child; }
+  if (changed) { arrivedFrom = scene.id; visited.add(next.id); }
+  if (changed && edge) { delete cameFrom[next.id]; if (next === edge.parent && next.id !== 'space') cameFrom[next.id] = edge.child; }
   if (changed && edge && next === edge.child) looks[edge.parent.id] = { turn: rad(next.from.turn), tilt: rad(next.from.tilt) };
   if (changed && edge && next === edge.parent) looks[edge.child.id] = { turn: rad(edge.child.start.turn), tilt: rad(edge.child.start.tilt) };
   scene = next;
@@ -418,11 +532,13 @@ function arrive(next) {
   if (performance.now() - wheelAt < WHEEL_QUIET || pinching) ignoring = true;
   sharpen();
   settleIn(scene);
+  if (onward && !pinching) { const to = onward; setTimeout(() => { if (onward === to) travelTo(to); }, 250); }
 }
 
 // Just arrived: keep what's nearby, look the right way, and say hello.
 function settleIn(s) {
   tend();
+  if (noteShown() && clock - noteAt > NOTE_MOST) closeNote();
   if (s.id === 'mars' && !(time === 'night' && said.has('mars night'))) drift(s, s.start);
   speak('hello', s, 1200);
   if (time !== 'day' && s.says?.[time] && (said.has(`${s.id} hello`) || !s.says.hello)) { drift(s, s.says[time].look); speak(time, s, 4200); }
@@ -440,17 +556,15 @@ function say(s) {
   if (announce.textContent === s.alt) return;
   announce.textContent = s.alt;
   list.replaceChildren();
-  const add = (label, act) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', act); list.append(b); };
   for (const t of Object.values(s.touch || {})) if (t.note) { const p = document.createElement('p'); p.textContent = t.note; list.append(p); }
-  for (const c of childrenOf(s.id)) add(`Go to the ${c.label || c.id}`, () => travelTo(c));
-  if (s.from) add('Go back', () => zoomByKey(-1));
 }
 
 function crossTo(direction, child) {
   softPush = 0;
   const next = direction > 0 ? child ?? nearestChild(scene) : scene.from && sceneById(scene.from.scene);
   if (!next || !ready(next) || swap) return;
-  closeNote();
+  tuckNote();
+  hideHint();
   swap = { from: scene, to: next, t: 0 };
   ignoring = performance.now() - wheelAt < WHEEL_QUIET || pinching;
 }
@@ -458,7 +572,7 @@ function crossTo(direction, child) {
 function stepSwap(dt) {
   if (!swap) return;
   swap.t = Math.min(1, swap.t + dt / (SOFT_FADE * 1.4));
-  if (swap.t >= 0.5 && scene !== swap.to) { scene = swap.to; quietSince = clock; say(scene); }
+  if (swap.t >= 0.5 && scene !== swap.to) { arrivedFrom = scene.id; scene = swap.to; visited.add(scene.id); quietSince = clock; say(scene); }
   if (swap.t === 1) { const { from, to } = swap; swap = null; delete cameFrom[to.id]; if (from.from?.scene === to.id) cameFrom[to.id] = from; sharpen(); settleIn(scene); }
 }
 
@@ -466,11 +580,10 @@ function zoomByKey(direction) {
   if (phase !== 'exploring' || swap) return;
   if (soft() && !edge) { crossTo(direction); return; }
   if (!enterEdge(direction)) return;
-  settling = false;
-  const stop = direction > 0
-    ? KEY_STOPS.find(s => s > target + 0.01) ?? 1
-    : [...KEY_STOPS].reverse().find(s => s < target - 0.01) ?? 0;
-  target = limit(stop);
+  onward = null;
+  heading = edge.flip ? -direction : direction;
+  target = limit(heading > 0 ? 1 : 0);
+  settling = true;
 }
 
 // ---------------------------------------------------------------- looking around
@@ -481,7 +594,7 @@ function lookBy(dx, dy) {
   v.turn -= dx * per;
   v.tilt = clamp(v.tilt + dy * per, -TILT_MOST, TILT_MOST);
 }
-const canLook = () => (phase === 'exploring' && !swap && !(edge && pos > 0.02 && !onChildSide())) || phase === 'opening';
+const canLook = () => (phase === 'exploring' && !swap && !edge) || phase === 'opening';
 
 function stepSpin(dt) {
   if (lift) {
@@ -542,7 +655,7 @@ addEventListener('pointermove', e => {
     pinchGap = gap;
   } else if (pointers.size === 1 && canLook() && !pinching && phase !== 'loading') {
     if (!dragging && Math.hypot(p.x - p.startX, p.y - p.startY) < 7) return;
-    if (!dragging) closeNote();
+    if (!dragging) { tuckNote(); idleFrom = Math.max(idleFrom, clock - HINT_AFTER + 5); }
     dragging = dragged = true;
     delete cameFrom[scene.id];
     lookBy(dx, dy);
@@ -567,7 +680,6 @@ function release(e) {
     if (e.timeStamp - p.at > 90) spin.turn = spin.tilt = 0;
     spin.turn = clamp(spin.turn, -2500, 2500); spin.tilt = clamp(spin.tilt, -1500, 1500);
   } else if (e.type === 'pointerup' && !dragged && phase === 'exploring') {
-    if (closeNote()) return;
     const thing = thingAt(e.clientX, e.clientY);
     if (thing) touchThing(thing, e.clientX, e.clientY);
   }
@@ -576,7 +688,7 @@ addEventListener('pointerup', release);
 addEventListener('pointercancel', release);
 document.addEventListener('mouseleave', () => { mouse = null; hover = null; });
 
-function pinchBy(ratio) { zoomBy(Math.log(ratio) / Math.log(MAX_SCALE) * SWAP * PINCH_GAIN); }
+function pinchBy(ratio) { zoomBy(Math.log(ratio) / Math.log(PINCH_FULL)); }
 
 // Scrolling goes by how the fingers or wheel physically move, as on Milette's other
 // sites: up is in. Macs report wheels the other way round, so they are turned back.
@@ -623,14 +735,16 @@ addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow') && canLook()) { e.preventDefault(); lift = null; delete cameFrom[scene.id]; spin.turn += { ArrowLeft: 260, ArrowRight: -260 }[e.key] || 0; spin.tilt += { ArrowUp: 200, ArrowDown: -200 }[e.key] || 0; }
 });
 
-times.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { closeNote(); chooseTime(b.dataset.time); } });
-note.addEventListener('click', closeNote);
-addEventListener('resize', () => stage?.resize());
+times.addEventListener('click', e => { const b = e.target.closest('button'); if (b) chooseTime(b.dataset.time); });
+$('note-close').addEventListener('click', closeNote);
+inButton.addEventListener('click', () => zoomByKey(1));
+outButton.addEventListener('click', () => zoomByKey(-1));
+addEventListener('resize', () => { stage?.resize(); if (noteShown()) placeNote(); });
 
 // ---------------------------------------------------------------- loading
 
 async function prepare(s) {
-  await stage.loadMap(s.map);
+  await stage.loadMap(s.map, s.solid);
   if (!troupes.has(s.id)) troupes.set(s.id, await makeTroupe(stage, s));
 }
 
@@ -647,7 +761,7 @@ function plain() {
   const made = await createStage(stageEl);
   if (!made) { plain(); return; }
   stage = made;
-  if (location.hostname === 'localhost') window.stage3000 = { stage, tend, thing: thingAt, jump(id) { scene = sceneById(id); edge = null; phase = 'exploring'; burnButton.remove(); prompt.classList.remove('shown'); tend(); }, get state() { return { scene: scene.id, phase, pos, target, edge: !!edge, time, hover, weights }; }, look(turn, tilt) { looks[scene.id] = { turn: rad(turn), tilt: rad(tilt) }; }, set clock(v) { clock = v; }, scenes, troupes, weights };
+  if (location.hostname === 'localhost') window.stage3000 = { stage, tend, thing: thingAt, jump(id) { scene = sceneById(id); edge = null; phase = 'exploring'; burnButton.remove(); prompt.classList.remove('shown'); tend(); }, get state() { return { scene: scene.id, phase, pos, target, edge: !!edge, time, hover, weights }; }, set pos(v) { pos = target = v; }, go: travelTo, by: sceneById, openNote, look(turn, tilt) { looks[scene.id] = { turn: rad(turn), tilt: rad(tilt) }; }, set clock(v) { clock = v; }, scenes, troupes, weights };
   await Promise.all([stage.loadPicture(opening.pictures.day), stage.loadMap(opening.map)]);
   tick();
   stage.show();

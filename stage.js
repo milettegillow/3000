@@ -1,9 +1,9 @@
 // The stage draws a 360 picture around the visitor, with moving models inside it, and
-// optionally the burning sheet or the mist on top.
+// optionally the burning sheet on top.
 //
 // Each frame: 1. the picture and its models are drawn into a buffer (twice while the
 // sci-fi sheet is burning, once for each world), 2. the buffers go to the screen through
-// the burn and the mist.
+// the burn, or a blend of the two places while travelling between them.
 
 const EMBERS = 60;
 const HOLES = 4;
@@ -140,16 +140,67 @@ uniform mat3 uTurn;
 uniform vec2 uReach, uPixel;
 uniform float uTime, uWater, uWaterToo, uWaterSize;
 uniform float uGlow[10];
+uniform bool uGlowing, uMoving, uOpen;      // open: in space, with uBehind showing the stars
+uniform vec4 uGlobe;
+uniform vec3 uEye;           // where the visitor is, from the point the picture was taken
+uniform sampler2D uFar, uBehind;
+uniform int uSteps;
 ${AROUND}
 ${NOISE}
+float wallAt(vec3 p) { return exp2(textureLod(uFar, around(normalize(p)), 0.0).r); }
+// Away from that point, walks along the line of sight until it meets the scene, using the
+// distance map. This is what makes near things slide past far ones. The last number is 1
+// where there is nothing but sky.
+vec4 meet(vec3 d) {
+  float eye = length(uEye), reach = eye * 14.0, t0 = 0.0, w0 = 0.0;
+  bool hidden = false;       // passing behind something near, where the picture shows nothing
+  for (int i = 1; i <= uSteps; i++) {
+    float k = float(i) / float(uSteps), t1 = reach * k * k;
+    vec3 p = uEye + d * t1;
+    float far = length(p), wall = wallAt(p);
+    if (uOpen && wall > 1600.0) { hidden = false; t0 = t1; w0 = wall; continue; }
+    if (far > wall) {
+      if (!hidden) {
+        float a = t0, b = t1;
+        for (int j = 0; j < 8; j++) { float m = 0.5 * (a + b); vec3 q = uEye + d * m; if (length(q) > wallAt(q)) b = m; else a = m; }
+        // a real surface carries on just before this point; the edge of something nearer doesn't
+        vec3 q = uEye + d * b, n = normalize(q);
+        float slip = length(q) * 0.0062 / max(0.06, length(cross(n, d)));
+        if (wallAt(q - d * min(slip, b)) < wallAt(q) * 1.13 && length(q) < wallAt(q) * 1.1) return vec4(n, 0.0);
+        hidden = true;
+      } else if (wall > w0 * 1.12 && !uOpen) {
+        // out from behind it: fill in with what is just past its edge
+        float a = t0, b = t1, half_ = sqrt(w0 * wall);
+        for (int j = 0; j < 7; j++) { float m = 0.5 * (a + b); if (wallAt(uEye + d * m) > half_) b = m; else a = m; }
+        return vec4(normalize(uEye + d * (b + (b - a) * 2.0)), 0.0);
+      }
+    } else hidden = false;
+    t0 = t1; w0 = wall;
+  }
+  if (uOpen) {               // nothing small in the way, so it's the planet or the stars
+    float b = dot(uGlobe.xyz - uEye, d), c = dot(uGlobe.xyz - uEye, uGlobe.xyz - uEye) - uGlobe.w * uGlobe.w, h = b * b - c;
+    if (b < 0.0 || h < 0.0) return vec4(d, 1.0);
+    vec3 n = normalize(uEye + d * (b - sqrt(h))), from = n;
+    for (int i = 0; i < 9 && wallAt(n) < 1600.0; i++) n = normalize(n + vec3(-0.018, 0.012, 0.0));
+    return vec4(n, 0.0);
+  }
+  vec3 p = uEye + d * reach;
+  for (int i = 0; i < 4; i++) p = uEye + d * max(reach, wallAt(p));
+  return vec4(normalize(p), 0.0);
+}
 float idAt(vec2 screen) {
   vec3 d = normalize(uTurn * vec3((screen.x * 2.0 - 1.0) * uReach.x, (1.0 - screen.y * 2.0) * uReach.y, -1.0));
   return floor(textureLod(uTouch, around(d), 0.0).r * 255.0 / 20.0 + 0.5);
 }
 void main() {
   vec3 d = normalize(uTurn * vec3((vScreen.x * 2.0 - 1.0) * uReach.x, (1.0 - vScreen.y * 2.0) * uReach.y, -1.0));
+  if (uMoving) {
+    vec4 found = meet(d);
+    d = found.xyz;
+    if (found.w > 0.5) { outColour = vec4(textureLod(uBehind, around(d), 0.0).rgb, 1.0); return; }
+  }
   vec2 uv = around(d);
-  float id = idAt(vScreen);
+  float id = floor(textureLod(uTouch, uv, 0.0).r * 255.0 / 20.0 + 0.5);
   if (uWater > 0.0 && (abs(id - uWater) < 0.5 || (uWaterToo > 0.0 && abs(id - uWaterToo) < 0.5))) {       // slow ripples, finer towards the horizon
     float away = 1.0 / max(0.06, -d.y);
     vec2 q = vec2(d.x, d.z) * away * uWaterSize;
@@ -163,6 +214,7 @@ void main() {
   if (uWeights.w > 0.0) c += textureLod(uTex3, uv, 0.0).rgb * uWeights.w;
 
   // touchable things: a gold wash inside, a brighter line around the outline
+  if (!uGlowing) { outColour = vec4(c, 1.0); return; }
   float inside = id > 0.5 && id < 9.5 ? uGlow[int(id)] : 0.0;
   float edge = 0.0, halo = 0.0;
   for (int i = 0; i < 12; i++) {
@@ -194,8 +246,7 @@ uniform vec2 uOrigin;
 uniform vec4 uHoles[${HOLES}];
 uniform float uThreshold, uUnit, uGrow;
 uniform uint uSeed;
-uniform float uCover, uTravel;
-uniform vec3 uMistLight, uMistShade;
+uniform float uBlend, uRush;
 ${NOISE}
 float field(vec2 p, int octaves) {
   float d = distance(p, uOrigin);
@@ -245,34 +296,20 @@ vec3 burn(vec3 under, vec3 sheet, vec2 p) {
   return mix(colour, hot, smoothstep(0.06, 0.6, line));
 }
 
-// Three depths of cloud rushing outwards past the eye, each fading in small and out large.
-vec3 mist(vec3 colour) {
-  vec2 q = (vScreen - 0.5) * uWindow;
-  float body = 0.0, light = 0.0, total = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float t = uTravel * 2.4 + float(i) / 3.0;
-    float phase = fract(t);
-    uint seed = 101u + uint(int(floor(t)) + 8) * 7u + uint(i) * 97u;
-    float weight = sin(3.14159 * phase);
-    if (weight < 0.02) continue;
-    vec2 r = q * mix(5.6, 1.3, phase) + vec2(uTime * 0.10, float(i) * 5.0 + uTime * 0.03);
-    r += 0.55 * noise(r * 1.1, seed + 40u) * vec2(1.0, -0.8);
-    float n = fbm(r, seed, 4);
-    body += weight * n;
-    light += weight * (n - fbm(r + vec2(0.14, 0.22), seed, 2));
-    total += weight;
-  }
-  body = clamp(0.5 + 0.95 * body / total, 0.0, 1.0);
-  light = clamp(0.5 + 1.1 * light / total + 0.45 * (body - 0.5), 0.0, 1.0);
-  float alpha = smoothstep(0.0, 0.55, body + uCover * 1.55 - 1.0);
-  return mix(colour, mix(uMistShade, uMistLight, light), alpha);
+vec3 rushing(sampler2D picture, vec2 uv) {
+  if (uRush <= 0.0) return texture(picture, uv).rgb;
+  vec2 out_ = uv - 0.5;
+  float shake = hash(ivec2(gl_FragCoord.xy), 5u) - 0.5, spread = uRush * dot(out_, out_) * 0.42;
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 9; i++) sum += texture(picture, uv - out_ * spread * (float(i) + shake) / 8.0).rgb;
+  return sum / 9.0;
 }
 
 void main() {
   vec2 uv = vec2(vScreen.x, 1.0 - vScreen.y);
-  vec3 colour = texture(uWorld, uv).rgb;
+  vec3 colour = rushing(uWorld, uv);
   if (uBurning) colour = burn(colour, texture(uSheet, uv).rgb, vScreen * vec2(uAspect, 1.0));
-  if (uCover > 0.0) colour = mist(colour);
+  else if (uBlend > 0.0) colour = mix(colour, rushing(uSheet, uv), uBlend);
   outColour = vec4(colour, 1.0);
 }`;
 
@@ -399,6 +436,7 @@ class Stage {
       uWeights: { value: new THREE.Vector4(1, 0, 0, 0) }, uTouch: { value: this.none },
       uTurn: { value: new THREE.Matrix3() }, uReach: { value: new THREE.Vector2(1, 1) }, uPixel: { value: new THREE.Vector2() },
       uFacing: { value: 0 }, uTime: { value: 0 }, uWater: { value: 0 }, uWaterToo: { value: 0 }, uWaterSize: { value: 1 }, uGlow: { value: new Array(10).fill(0) },
+      uGlowing: { value: false }, uMoving: { value: false }, uEye: { value: new THREE.Vector3() }, uFar: { value: this.none }, uBehind: { value: this.blank }, uOpen: { value: false }, uGlobe: { value: new THREE.Vector4() }, uSteps: { value: this.small ? 34 : 52 },
     };
     for (let i = 0; i < SLOTS; i++) p[`uTex${i}`] = { value: this.blank };
     this.pictureScene = quad(new THREE.RawShaderMaterial({ ...flat, vertexShader: VERTEX, fragmentShader: PICTURE, uniforms: p }));
@@ -409,8 +447,7 @@ class Stage {
       uBurning: { value: false }, uOrigin: { value: new THREE.Vector2() },
       uHoles: { value: Array.from({ length: HOLES }, () => new THREE.Vector4()) },
       uThreshold: { value: 0 }, uUnit: { value: 1 }, uGrow: { value: 1 }, uSeed: { value: 1 },
-      uCover: { value: 0 }, uTravel: { value: 0 },
-      uMistLight: { value: new THREE.Vector3() }, uMistShade: { value: new THREE.Vector3() },
+      uBlend: { value: 0 }, uRush: { value: 0 },
     };
     this.finishScene = quad(new THREE.RawShaderMaterial({ ...flat, vertexShader: VERTEX, fragmentShader: FINISH, uniforms: u }));
 
@@ -487,7 +524,8 @@ class Stage {
     for (const shelf of [this.pictures, this.large]) { shelf.get(name)?.dispose(); shelf.delete(name); }
   }
 
-  async loadMap(name) {
+  // solid: there is a second distance map, in which glass counts as a wall
+  async loadMap(name, solid = false) {
     if (this.maps.has(name)) return;
     const { THREE } = this;
     const make = async (file, format, keep) => {
@@ -498,10 +536,18 @@ class Stage {
       t.wrapS = THREE.RepeatWrapping;
       t.unpackAlignment = 1;
       t.needsUpdate = true;
-      return { t, bytes, w: bitmap.width, h: bitmap.height };
+      bitmap.close();
+      return { t, bytes, w: t.image.width, h: t.image.height };
     };
-    const [distance, touch] = await Promise.all([make('distance', THREE.RGFormat, 2), make('touch', THREE.RedFormat, 1)]);
-    this.maps.set(name, { distance: distance.t, touch: touch.t, ids: touch.bytes, w: touch.w, h: touch.h });
+    const [distance, touch, wall] = await Promise.all([make('distance', THREE.RGFormat, 2), make('touch', THREE.RedFormat, 1), solid ? make('far', THREE.RGFormat, 2) : null]), from = (wall ?? distance).bytes;
+    // the same distances as plain numbers, smoothed between points, for flying through
+    const fine = this.renderer.extensions.has('OES_texture_float_linear'), logs = fine ? new Float32Array(distance.w * distance.h) : new Uint16Array(distance.w * distance.h);
+    for (let i = 0; i < logs.length; i++) { const v = (from[i * 2] * 256 + from[i * 2 + 1]) / 65535 * 30 - 14; logs[i] = fine ? v : THREE.DataUtils.toHalfFloat(v); }
+    const far = new THREE.DataTexture(logs, distance.w, distance.h, THREE.RedFormat, fine ? THREE.FloatType : THREE.HalfFloatType);
+    far.wrapS = THREE.RepeatWrapping;
+    far.minFilter = far.magFilter = THREE.LinearFilter;
+    far.needsUpdate = true;
+    this.maps.set(name, { far, distance: distance.t, touch: touch.t, ids: touch.bytes, w: touch.w, h: touch.h });
   }
 
   hasMap(name) { return this.maps.has(name); }
@@ -692,8 +738,9 @@ class Stage {
     // turning right takes the compass angle down
     const angle = facing - view.turn, lens = this.lens;
     lens.up.set(0, 1, 0);
-    lens.position.set(0, 0, 0);
-    lens.lookAt(Math.cos(angle) * Math.cos(view.tilt), Math.sin(view.tilt), -Math.sin(angle) * Math.cos(view.tilt));
+    const [ex, ey, ez] = view.eye || [0, 0, 0];
+    lens.position.set(ex, ey, ez);
+    lens.lookAt(ex + Math.cos(angle) * Math.cos(view.tilt), ey + Math.sin(view.tilt), ez - Math.sin(angle) * Math.cos(view.tilt));
     lens.aspect = this.aspect;
     lens.fov = 2 * Math.atan(view.reach) * 180 / Math.PI;
     lens.near = world.near ?? 0.05;
@@ -705,11 +752,18 @@ class Stage {
     p.uFacing.value = facing;
     p.uTime.value = time % 5000;
     p.uTouch.value = map?.touch ?? this.none;
+    p.uFar.value = map?.far ?? this.none;
+    p.uBehind.value = this.pictures.get(world.behind) ?? this.blank;
+    p.uOpen.value = this.pictures.has(world.behind);
+    if (world.globe) p.uGlobe.value.fromArray(world.globe);
+    p.uEye.value.set(ex, ey, ez);
+    p.uMoving.value = !!map && !world.empty && Math.hypot(ex, ey, ez) > 1e-7;
     p.uWater.value = world.water ?? 0;
     p.uWaterToo.value = world.waterToo ?? 0;
     p.uWaterSize.value = world.waterSize ?? 1;
     p.uGlow.value.fill(0);
     if (world.glow) for (const k in world.glow) if (k > 0) p.uGlow.value[k] = world.glow[k];
+    p.uGlowing.value = p.uGlow.value.some(g => g > 0);
     this.renderer.setRenderTarget(target);
     this.renderer.clear();
     this.renderer.render(this.pictureScene, this.flatCamera);
@@ -720,7 +774,8 @@ class Stage {
     this.renderer.setRenderTarget(null);
   }
 
-  render({ world, sheet, view, mist, burn, dt, time }) {
+  // next: another place to blend with this one, { world, view, share }
+  render({ world, sheet, view, next, rush = 0, burn, dt, time }) {
     const u = this.uniforms;
     this.drawWorld(world, view, this.targets[0], time);
     u.uWorld.value = this.targets[0].texture;
@@ -738,12 +793,12 @@ class Stage {
       u.uThreshold.value = -0.04 * unit + (end + 0.04 * unit) * eased;
     }
     if (this.sheet || this.embers.length) this.moveEmbers(dt, { x: 0.5, y: 0.5, w: 1, h: 1 }, time);
-    u.uCover.value = mist ? mist.cover : 0;
-    if (mist) {
-      u.uTravel.value = mist.travel;
-      u.uMistLight.value.fromArray(mist.light);
-      u.uMistShade.value.fromArray(mist.shade);
-    }
+    u.uRush.value = rush;
+    // slower computers take fewer, longer steps while flying
+    this.slow = view.eye && dt > 0.03 ? (this.slow || 0) + 1 : 0;
+    if (this.slow > 6 && this.pictureUniforms.uSteps.value > 24) { this.pictureUniforms.uSteps.value -= 7; this.slow = 0; }
+    u.uBlend.value = next && !u.uBurning.value ? next.share : 0;
+    if (u.uBlend.value > 0) { this.drawWorld(next.world, next.view, this.targets[1], time); u.uSheet.value = this.targets[1].texture; }
     this.renderer.render(this.finishScene, this.flatCamera);
   }
 

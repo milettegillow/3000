@@ -35,6 +35,7 @@ const LIGHTS = {
   hospital: { day: { sun: [-48, 62], sunColour: [0.75, 0.66, 0.50], sky: [0.62, 0.64, 0.60], ground: [0.36, 0.32, 0.25] } },
   surgeons: { day: { sun: [-48, 62], sunColour: [0.9, 0.8, 0.62], sky: [0.62, 0.64, 0.60], ground: [0.20, 0.34, 0.12] } },
   orbit: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
+  space: { day: { sun: [-150, 34], sunColour: [1.55, 1.42, 1.22], sky: [0.10, 0.13, 0.19], ground: [0.06, 0.08, 0.12] } },
   station: { day: { sun: [68, 52], sunColour: [0.50, 0.40, 0.27], sky: [0.74, 0.58, 0.40], ground: [0.42, 0.36, 0.22] } },
   mars: {
     day: { sun: [-150, 46], sunColour: [1.15, 0.86, 0.58], sky: [0.56, 0.38, 0.23], ground: [0.34, 0.15, 0.07] },
@@ -421,6 +422,34 @@ export async function makeTroupe(stage, scene) {
         const at = u => { const q = u / all, k = q * q * (3 - 2 * q), w = sin(PI * q); return [0, 1, 2].map(n => mix(a[n], b[n], k) + c[n] * w); };
         steps.push(t => { const u = wrap(t + s, all), p = at(u), n = at(min(all, u + 0.5)), h = hypot(n[0] - p[0], n[1] - p[1]) || 1; put(o, ...p, atan2(n[1] - p[1], n[0] - p[0])); o.rotation.z = atan2(n[2] - p[2], h); o.rotation.x = 0.12 * sin(t * 0.3 + s); const edge = smooth(0, 6, u) * (1 - smooth(all - 6, all, u)); o.visible = edge > 0.01; o.scale.setScalar(1.7 * max(0.01, edge)); });
       }
+    },
+
+    // ---- Mars up close, with Earth and the Moon in the distance
+
+    space() {
+      const spot = (turn, tilt, far) => { const a = PI / 2 - rad(turn), e = rad(tilt); return new THREE.Vector3(cos(a) * cos(e), sin(e), -sin(a) * cos(e)).multiplyScalar(far); };
+      // turns a globe so that one place on it faces a direction, with north up
+      const face = (o, lon, lat, to) => {
+        const c = new THREE.Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon)), up = new THREE.Vector3(0, 1, 0), w = to.clone().normalize();
+        const basis = f => { const x = new THREE.Vector3().crossVectors(up, f).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(f, x), f); };
+        o.quaternion.setFromRotationMatrix(basis(w).multiply(basis(c).transpose()));
+      };
+      const globe = (file, id, size, air, strength) => {
+        const picture = file && new THREE.TextureLoader().load(`pictures/${file}.jpg`);
+        if (picture) { picture.colorSpace = THREE.NoColorSpace; picture.anisotropy = 8; picture.wrapS = THREE.RepeatWrapping; }
+        const o = effect(new THREE.SphereGeometry(1, 128, 80), `uniform sampler2D uSkin; uniform float uHot; void main() {
+          vec3 n = normalize(vLocal); vec2 q = vec2(atan(-n.z, n.x) / 6.28318531 + 0.5, asin(n.y) / 3.14159265 + 0.5), a = dFdx(q), b = dFdy(q); a.x = fract(a.x + 0.5) - 0.5; b.x = fract(b.x + 0.5) - 0.5;
+          vec3 v = normalize(cameraPosition - vPlace), w = normalize(vNormal); float rim = 1.0 - max(0.0, dot(v, w)), sun = dot(w, normalize(vec3(-0.718, 0.559, 0.4145)));
+          vec3 c = ${file ? 'textureGrad(uSkin, q, a, b).rgb' : 'vec3(0.62, 0.60, 0.57) * (0.72 + 0.4 * noise(q * vec2(22.0, 11.0)))'} * (0.07 + 1.02 * smoothstep(-0.12, 0.85, sun));
+          c += vec3(${air}) * pow(rim, 3.0) * ${strength} * smoothstep(-0.25, 0.5, sun);
+          c = mix(c, vec3(1.0, 0.80, 0.36), uHot * (0.10 + 0.55 * pow(rim, 2.0)));
+          outColour = vec4(c, 1.0 - smoothstep(0.985, 1.0, rim)); }`, { uSkin: { value: picture }, ...(id ? { uHot: heat(id).value } : { uHot: { value: 0 } }) }, { side: THREE.FrontSide, depthWrite: true });
+        o.scale.setScalar(size); if (id) target(id, o, size * 1.15);
+        return o;
+      };
+      const mars = globe('mars-globe', 'globe', 70, '0.95, 0.62, 0.42', '0.55'); mars.position.copy(spot(9, -3, 244)); face(mars, -1.15, 0.12, mars.position.clone().negate());
+      const earth = globe('earth', 'earth', 14, '0.30, 0.58, 1.0', '1.1'); earth.position.copy(spot(-20, 7, 400)); face(earth, rad(14), rad(36), new THREE.Vector3(-640, 1070, 3210));
+      const moon = globe(null, null, 3.6, '0.0, 0.0, 0.0', '0.0'); moon.position.copy(earth.position).add(new THREE.Vector3(-44, 14, -30));
     },
 
     // ---- inside the ring, where the floor curves up ahead and behind

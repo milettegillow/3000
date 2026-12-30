@@ -48,7 +48,13 @@
     <button type="button" data-time="night" aria-pressed="false">Night</button>
   </div>
   <p id="prompt" aria-hidden="true"></p>
-  <div id="note" role="note" tabindex="-1" inert><p id="note-text"></p></div>
+  <div id="signs"></div>
+  <div id="hint" aria-hidden="true"><svg viewBox="0 0 24 36" width="24" height="36"><rect x="1.5" y="1.5" width="21" height="33" rx="10.5" fill="none" stroke="currentColor" stroke-width="2"/><rect class="wheel" x="10.5" y="8" width="3" height="8" rx="1.5" fill="currentColor"/></svg><p id="hint-text"></p></div>
+  <div id="zoom" role="group" aria-label="Zoom">
+    <button id="zoom-in" type="button" aria-label="Zoom in"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button id="zoom-out" type="button" aria-label="Zoom out"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 10h14" stroke="currentColor" stroke-width="2"/></svg></button>
+  </div>
+  <div id="note" role="note" tabindex="-1" inert><p id="note-text"></p><button id="note-close" type="button" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2"/></svg></button></div>
   <p id="announce" aria-live="polite"></p>
   <div id="list"></div>
 </main>

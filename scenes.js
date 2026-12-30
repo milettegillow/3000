@@ -4,14 +4,19 @@
 //
 // camera  where the 360 picture was taken from, and the compass angle (degrees) at its centre
 // start   where the visitor first looks: turn (right is positive) and tilt (up is positive)
-// from    the way in: the parent scene, and where in it to look while zooming towards this one
+// from    the way in: the parent scene, and where in it to fly to: a direction (turn and tilt),
+//         how far away the thing is in metres, and the share of that left when this place takes
+//         over. rest is where to look in the parent after zooming back out
+// enter   where the flight comes in, in metres from the camera, and where it is looking then
+// signs   labels on the places you can go: where they are (turn and tilt)
+// hints   said when a visitor pauses, if they haven't been to that place yet. {in}, {out} and
+//         {click} become the right words for a mouse or a touch screen
 // touch   things that glow gold, by their number in the scene's touch map (maps/NAME-touch.png)
 //         note opens a card, go travels to another scene, times limits it to some times of day
 // water   the number in the touch map that ripples
 // says    cards that open by themselves, once each: hello on arriving, sunset and night when that
 //         time of day is chosen; look turns the visitor towards what the card is about
 // label   the name read out by screen readers
-// mist    the colours of the cloud on the way in, light and shade
 
 export const opening = {
   id: 'scifi',
@@ -24,6 +29,8 @@ export const opening = {
 
 export const welcome = 'When most people imagine the future, they picture metal and technology everywhere. In mine, technology disappears. The world looks and feels more like nature and magic, closer to fantasy than science fiction.';
 
+export const tutorial = 'Drag to look around. {in} to visit the city, or {outsmall} to see Earth and beyond.';
+
 export const scenes = [
   {
     id: 'london',
@@ -31,8 +38,11 @@ export const scenes = [
     pictures: { day: 'london-day', sunset: 'london-sunset', night: 'london-night' },
     map: 'london',
     camera: { at: [-345, -300, 205], facing: 29.84 },
-    start: { turn: -4, tilt: -13 },
-    from: { scene: 'orbit', turn: 9, tilt: -6 },
+    start: { turn: -4, tilt: -16 },
+    from: { scene: 'orbit', turn: 10.75, tilt: -9.2, far: 1690, left: 0.05, rest: { turn: 3, tilt: -5 } },
+    enter: { forward: -330, up: 560, tilt: -46 },
+    signs: [{ text: 'Canal street', go: 'canal', at: [2.5, -32] }],
+    hints: [{ unless: 'canal', text: '{in} to visit a street in London.' }, { unless: 'orbit', text: '{out} to see Earth from space.' }],
     says: { night: { text: 'London\u2019s population has stabilised at roughly 12 million people. AI and robots do most of the work and don\u2019t need the lights on, so there\u2019s far less light pollution and you can see the stars.', look: { tilt: 13 } } },
     water: 2,
     waterToo: 3,
@@ -49,7 +59,10 @@ export const scenes = [
     map: 'canal',
     camera: { at: [-0.5, -7.6, 5.75], facing: 88.73 },
     start: { turn: 0, tilt: 2 },
-    from: { scene: 'london', turn: 16, tilt: -35 },
+    from: { scene: 'london', turn: 2.5, tilt: -38.5, far: 330, left: 0.09, rest: { turn: -4, tilt: -17 } },
+    enter: { forward: -1, up: 19, tilt: -22 },
+    signs: [{ text: 'Home', go: 'home', at: [-33.3, 20.5] }, { text: 'Hospital', go: 'hospital', at: [32.3, 9.5] }],
+    hints: [{ unless: 'hospital', text: '{click} the hospital to go inside.' }, { unless: 'home', text: '{click} the open window to go inside.' }, { unless: 'orbit', text: '{out} to see London from above, then Earth.' }],
     water: 3,
     touch: {
       1: { go: 'home' },
@@ -65,8 +78,10 @@ export const scenes = [
     pictures: { day: 'home-day', night: 'home-evening' },
     map: 'home',
     camera: { at: [-1.35, -1.55, 1.6], facing: 70.74 },
-    start: { turn: 0, tilt: 0 },
-    from: { scene: 'canal', turn: 28, tilt: 14 },
+    start: { turn: 6, tilt: 0 },
+    from: { scene: 'canal', turn: -33.3, tilt: 11.6, far: 30.4, left: 0.03, rest: { turn: -20, tilt: 6 } },
+    enter: { turn: 95, from: [-6, 0], out: 5.2, tilt: 0 },
+    hints: [{ unless: 'hospital', text: '{out} to go back to the street.' }],
     touch: {
       1: { note: 'There\u2019s plenty of technology in this room, but you can\u2019t see it. There are no screens and nothing to switch on. The home notices what you need and does it before you ask, then stays out of your way.' },
       4: { note: 'Coloured flames are in fashion at the moment. The fire burns hydrogen, which gives off water vapour instead of smoke, and a little copper turns it green.' },
@@ -81,7 +96,10 @@ export const scenes = [
     map: 'hospital',
     camera: { at: [0.35, -4.15, 1.72], facing: 92.15 },
     start: { turn: 0, tilt: 3 },
-    from: { scene: 'canal', turn: -50, tilt: 16 },
+    from: { scene: 'canal', turn: 32.3, tilt: -2.4, far: 32, left: 0.03, rest: { turn: 20, tilt: 4 } },
+    enter: { forward: -1.5, up: 0.25, tilt: 3 },
+    signs: [{ text: 'Surgeons', go: 'surgeons', at: [-167, -10] }],
+    hints: [{ unless: 'surgeons', text: 'Drag to look behind you, and {click} the leaf to meet the surgeons.' }, { unless: 'home', text: '{out} to go back to the street.' }],
     water: 6,
     touch: {
       1: { note: 'Most people come here when nothing is wrong.' },
@@ -99,7 +117,9 @@ export const scenes = [
     map: 'surgeons',
     camera: { at: [-0.004, -6.004, 0.979], facing: 84.09 },
     start: { turn: 10, tilt: -16 },
-    from: { scene: 'hospital', turn: -167, tilt: -22 },
+    from: { scene: 'hospital', turn: -167, tilt: -22, far: 2.03, left: 0.03, rest: { turn: -167, tilt: -12 } },
+    enter: { forward: -0.05, up: 0.09, tilt: -42 },
+    hints: [{ unless: 'home', text: '{out} to go back to the hospital.' }],
     touch: {
       surgeons: { note: 'Your surgeons are the size of a sesame seed. They never get tired or distracted, and they don\u2019t need an incision larger than a freckle.' },
     },
@@ -112,8 +132,11 @@ export const scenes = [
     more: 'worlds',
     camera: { at: [0, -760, 250], facing: 90 },
     start: { turn: 0, tilt: -3 },
-    from: { scene: 'mars', turn: 27.5, tilt: 23 },
-    mist: { light: [0.20, 0.17, 0.24], shade: [0.03, 0.03, 0.07] },
+    from: { scene: 'space', turn: -19, tilt: 7 },
+    behind: 'space',
+    globe: [640, -1070, -3210, 1800],
+    signs: [{ text: 'London', go: 'london', at: [10.75, -8] }, { text: 'Garden ring', go: 'station', at: [-25, 22] }],
+    hints: [{ unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'mars', text: '{out} to travel to Mars.' }],
     says: { hello: { text: 'It took centuries, but the climate settled. We stopped burning fuel, took the carbon back out of the air, and learned to live with higher seas.' } },
     touch: {
       1: { go: 'london' },
@@ -131,8 +154,9 @@ export const scenes = [
     more: 'worlds',
     camera: { at: [0, -2.6, 2.25], facing: 0 },
     start: { turn: 0, tilt: 9 },
-    from: { scene: 'orbit', turn: -25, tilt: 6 },
-    mist: { light: [0.96, 0.80, 0.60], shade: [0.42, 0.27, 0.17] },
+    from: { scene: 'orbit', turn: -31.5, tilt: 14, far: 780, left: 0.2, rest: { turn: -8, tilt: 0 } },
+    enter: { forward: 0, up: 15, tilt: -7 },
+    hints: [{ unless: 'mars', text: '{out} twice to travel to Mars.' }],
     water: 5,
     touch: {
       1: { note: 'The buildings go all the way from the floor to the roof, so they hold the ring together. If something goes wrong, any section can be sealed off.' },
@@ -142,6 +166,20 @@ export const scenes = [
     },
   },
   {
+    id: 'space',
+    alt: 'Mars up close, a rusty orange world with white poles. Earth is a small blue ball in the distance.',
+    pictures: { day: 'space' },
+    oneSize: true,
+    empty: true,
+    map: 'space',
+    camera: { at: [0, 0, 0], facing: 90 },
+    start: { turn: 0, tilt: 0 },
+    from: null,
+    signs: [{ text: 'Mars', go: 'mars', at: [9, 16] }, { text: 'Earth', go: 'orbit', at: [-19, 11.5] }],
+    hints: [{ unless: 'mars', text: '{in} to land on Mars.' }, { unless: 'orbit', text: '{click} Earth to go there.' }],
+    touch: { globe: { go: 'mars' }, earth: { go: 'orbit' } },
+  },
+  {
     id: 'mars',
     alt: 'The plain of Mars under a dusty orange sky. Tall glass bells full of trees and slender towers stand on the red sand, joined by covered walkways.',
     pictures: { day: 'mars-day', sunset: 'mars-sunset', night: 'mars-night' },
@@ -149,9 +187,13 @@ export const scenes = [
     more: 'worlds',
     camera: { at: [0, 0, 11.139], facing: 90 },
     ground: 'mars-ground',
+    solid: true,
     start: { turn: 4, tilt: 5 },
     earth: [62.5, 23],
-    from: null,
+    from: { scene: 'space', turn: 9, tilt: -3, far: 174, left: 0.045 },
+    enter: { forward: 0, up: 38, tilt: -24 },
+    signs: [{ text: 'Largest bell', go: 'dome', at: [-10, 24] }],
+    hints: [{ unless: 'dome', text: '{click} the largest bell to go inside.' }],
     says: {
       hello: { text: 'People live on Mars too. A day here is about 40 minutes longer than on Earth, but a year lasts 687 days, so your birthday comes round about half as often.' },
       sunset: { text: 'Sunsets on Mars are blue. The dust that turns the sky orange all day lets blue light through around the sun.', look: { turn: 27, tilt: 7 } },
@@ -177,8 +219,8 @@ export const scenes = [
     camera: { at: [0, -135.45, 32.198], facing: 90 },
     ground: 'dome-ground',
     start: { turn: 0, tilt: -3 },
-    from: { scene: 'mars', turn: -10, tilt: 9 },
-    mist: { light: [0.93, 0.72, 0.52], shade: [0.55, 0.30, 0.18] },
+    from: { scene: 'mars', turn: -10, tilt: 9, far: 195, left: 0.12, rest: { turn: -4, tilt: 6 } },
+    enter: { forward: -17, up: 5, tilt: -6 },
     water: 4,
     touch: {
       1: { note: 'Everything on Mars is run from these towers: the air, the water, the power, and the doors between the bells.' },
