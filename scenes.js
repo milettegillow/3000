@@ -13,7 +13,7 @@
 // hints   said when a visitor pauses, if they haven't been to that place yet. {in}, {out} and
 //         {click} become the right words for a mouse or a touch screen
 // touch   things that glow gold, by their number in the scene's touch map (maps/NAME-touch.png)
-//         note opens a card, go travels to another scene, then is where scrolling in goes next, times limits it to some times of day
+//         note opens a card, go travels to another scene, times limits it to some times of day
 // water   the number in the touch map that ripples
 // says    cards that open by themselves, once each: hello on arriving, sunset and night when that
 //         time of day is chosen; look turns the visitor towards what the card is about
@@ -30,6 +30,7 @@ export const opening = {
 
 export const welcome = 'When most people imagine the future, they picture metal and technology everywhere. In mine, technology disappears. The world looks and feels more like nature and magic, closer to fantasy than science fiction.';
 
+export const tapping = 'Tap anything that glows.';      // on touch screens, the first time something lights up
 export const tutorial = 'Drag to look around. {in} to visit the city, or {outsmall} to see Earth and beyond.';
 
 export const scenes = [
@@ -145,14 +146,15 @@ export const scenes = [
     from: { scene: 'space', turn: -19, tilt: 7 },
     behind: 'space',
     globe: [640, -1070, -3210, 1800],
-    signs: [{ text: 'London', go: 'london', at: [10.75, -8], far: 1690 }, { text: 'Garden ring', go: 'station', at: [-38, 3], far: 780 }, { text: 'Floating garden', go: 'heart', at: [-25, 10.5], far: 780 }],
-    hints: [{ unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'heart', text: '{click} the garden in the middle of the ring to go there.' }, { unless: 'mars', text: '{out} to travel to Mars.' }],
+    signs: [{ text: 'London', go: 'london', at: [10.75, -8], far: 1690 }, { text: 'Garden ring', go: 'station', at: [-38, 3], far: 780 }, { text: 'Floating garden', go: 'heart', at: [-25, 10.5], far: 780 }, { text: 'Mars', go: 'mars', at: [14, 20.2], far: 5000 }],
+    hints: [{ unless: 'mars', text: '{out} to travel to Mars.' }, { unless: 'station', text: '{click} the nearest ring to go inside.' }, { unless: 'heart', text: '{click} the garden in the middle of the ring to go there.' }],
     says: { hello: { text: 'It took centuries, but the climate settled. We stopped burning fuel, took the carbon back out of the air, and learned to live with higher seas.' } },
     touch: {
       1: { go: 'london' },
       pods: { note: 'Each pod spins like a rolling pin, which presses everyone to the ground inside. The ground wraps all the way round, so you can look up and see your neighbours\u2019 rooftops.' },
       ring: { go: 'station' },
-      hub: { note: 'In the middle of every ring there\u2019s a garden where you float. {in} to visit this one.', then: 'heart' },
+      hub: { go: 'heart' },
+      mars: { go: 'mars' },
       rings: { note: 'There are hundreds of rings around Earth. Some are hotels and some are second homes.' },
     },
   },
@@ -177,7 +179,8 @@ export const scenes = [
       1: { note: 'The buildings go all the way from the floor to the roof, so they hold the ring together. If something goes wrong, any section can be sealed off.' },
       2: { note: 'The hanging nests are the hotel\u2019s best rooms. You weigh a little less up there, so people say it\u2019s the best sleep of their lives.' },
       3: { note: 'Soil is heavy, so most plants up here hang, climb or grow in bowls. They clean the air and water too.' },
-      4: { note: 'The ring turns nearly twice a minute, which presses you to the floor like gravity does. It gets weaker as you climb, and in the garden at the centre you float. {in} to go up there.', then: 'heart' },
+      4: { go: 'heart' },
+      5: { note: 'The ring turns nearly twice a minute, which presses everything to the floor like gravity does. That\u2019s what keeps the water in the stream.' },
     },
   },
   {

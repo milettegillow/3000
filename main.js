@@ -1,4 +1,4 @@
-import { opening, welcome, tutorial, scenes, sceneById, childrenOf, wayIn, timesOf, pictureFor } from './scenes.js';
+import { opening, welcome, tutorial, tapping, scenes, sceneById, childrenOf, wayIn, timesOf, pictureFor } from './scenes.js';
 import { createStage } from './stage.js';
 import { makeTroupe } from './actors.js';
 
@@ -237,11 +237,13 @@ function applyTime() {
 // Keeps the pictures for this place and the ones next to it, and lets go of the rest, so
 // phones don't run out of memory.
 let tending = Promise.resolve();
+const BEYOND = { orbit: 'mars', mars: 'orbit' };      // zooming out of one carries on to the other
 function tend() {
   tending = tending.then(async () => {
     if (phase === 'loading' || phase === 'opening' || phase === 'burning') return;
     const s = edge ? (pos >= SWAP ? edge.child : edge.parent) : scene, around = [...childrenOf(s.id), ...(s.from ? [sceneById(s.from.scene)] : [])];
     if (edge) around.push(edge.parent, edge.child);
+    if (BEYOND[s.id]) around.push(sceneById(BEYOND[s.id]));
     const want = new Set([pictureFor(s, time), ...around.map(a => pictureFor(a, time)), ...Object.values(s.pictures)]);
     for (const t in weights) if (weights[t]) want.add(pictureFor(s, t));
     for (const name of [...stage.pictures.keys()]) if (!want.has(name)) stage.forget(name);
@@ -294,23 +296,54 @@ function stepGlow(dt) {
   // now and then, everything that can be touched glimmers once
   if (!settled) { pulse = null; quietSince = clock; }
   else if (!pulse && clock - quietSince > (pulse === null && glimmered !== scene.id ? 1.4 : 13)) { pulse = { t: 0 }; glimmered = scene.id; }
-  if (pulse && (pulse.t += dt / 2.6) >= 1) { pulse = null; quietSince = clock; }
-  const shimmer = pulse ? Math.sin(Math.PI * pulse.t) ** 2 * 0.62 : 0;
+  if (pulse && byTouch.matches) pulse.order ??= inView();
+  if (pulse && (pulse.t += dt / 2.6) >= 1 + (pulse.order ? Math.max(0, pulse.order.length - 1) * RIPPLE : 0)) { pulse = null; quietSince = clock; }
+  // on a touch screen they take turns, from left to right
+  const shimmer = id => { const t = pulse ? pulse.t - (pulse.order ? pulse.order.indexOf(id) * RIPPLE : 0) : 0; return t > 0 && t < 1 && !(pulse.order && !pulse.order.includes(id)) ? Math.sin(Math.PI * t) ** 2 * (pulse.order ? 0.8 : 0.62) : 0; };
+  stepFocus(settled);
   for (const s of scenes) for (const id in s.touch) glow[id] ??= 0;
   const most = hover ? 1 - Math.exp(-dt * 9) : 1 - Math.exp(-dt * 5);
   for (const id in glow) {
     const here = shownScene(), own = phase === 'exploring' && !swap && here.touch?.[id] ? touchOf(here, id).id : null;
-    const want = own ? Math.max(hover?.id === own ? 1 : 0, shimmer) : 0;
+    const want = own ? Math.max(hover?.id === own ? 1 : 0, focus?.id === own ? focusGlow() : 0, shimmer(own)) : 0;
     glow[id] += (want - glow[id]) * most;
     if (glow[id] < 0.002) glow[id] = 0;
   }
 }
 let glimmered = null;
 
+// With no mouse to hover, whatever is nearest the middle of a touch screen glows instead. It
+// lights up as it arrives, then settles to a softer glow so the view can still be enjoyed.
+const RIPPLE = 0.22;
+let focus = null, focusAt = 0, looked = 0, turned = false, tapped = false, tapSaid = false;
+const focusGlow = () => mix(1, 0.6, clamp((clock - focusAt - 2.2) / 1.4, 0, 1));
+const AROUND = [[0, 0]];
+for (const [r, n] of [[0.09, 6], [0.18, 10], [0.27, 14]]) for (let i = 0; i < n; i++) AROUND.push([r * Math.cos(i / n * 2 * Math.PI), r * Math.sin(i / n * 2 * Math.PI)]);
+
+function stepFocus(settled) {
+  if (!byTouch.matches || !settled) { focus = null; turned = false; return; }
+  if (dragging) turned = true;
+  if (!turned || clock - looked < 0.12) return;      // the first look around belongs to the ripple
+  looked = clock;
+  const size = Math.min(stage.width, stage.height);
+  let found = null;
+  for (const [x, y] of AROUND) if ((found = thingAt(stage.width / 2 + x * size, stage.height / 2 + y * size))) break;
+  if (found?.id === focus?.id) return;
+  focus = found; focusAt = clock;
+  if (focus && !tapped && !tapSaid && !noteShown() && scene.id === opening.reveals) { tapSaid = true; showHint(tapping); setTimeout(() => { if (hintText.textContent === tapping) hideHint(); }, 6000); }
+}
+
+// Everything on screen that can be touched, from left to right.
+function inView() {
+  const seen = [];
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 20; j++) { const id = thingAt((i + 0.5) / 12 * stage.width, (j + 0.5) / 20 * stage.height)?.id; if (id && !seen.includes(id)) seen.push(id); }
+  return seen;
+}
+
 function touchThing(thing, x, y) {
+  tapped = true;
   if (thing.go) { travelTo(sceneById(thing.go)); return; }
   openNote(thing.note, { x, y });
-  if (thing.then) cameFrom[scene.id] = sceneById(thing.then);
 }
 
 // Notes stay until they are closed, or another one opens. They begin beside the thing they
@@ -411,7 +444,7 @@ function hideHint() { hint.classList.remove('shown'); idleFrom = clock; }
 
 // When someone pauses, points out a place they haven't been to yet.
 function stepHint() {
-  const live = phase === 'exploring' && !edge && !swap, has = live && { in: !!nearestChild(scene), out: !!scene.from || arrivedFrom === 'mars' };
+  const live = phase === 'exploring' && !edge && !swap, has = live && { in: !!nearestChild(scene), out: !!scene.from || scene.id === 'space' };
   zoomEl.classList.toggle('shown', phase === 'exploring');
   const inside = live && !!scene.inside;
   if (inside === leaveButton.inert) { leaveButton.inert = !inside; leaveButton.classList.toggle('shown', inside); }
@@ -434,6 +467,7 @@ let ignoring = false;        // the rest of a gesture that has already reached a
 let pinching = false;
 let settleTimer = 0;
 let softPush = 0;
+let stayUntil = 0, holdUntil = 0;
 
 // The way in that is closest to where the visitor is looking.
 function nearestChild(s) {
@@ -461,9 +495,9 @@ function enterEdge(direction, child = null) {
     edge = { parent, child: scene };
     looks[parent.id] = { turn: rad(rest.turn), tilt: rad(rest.tilt) };
     pos = target = 1;
-  } else if (scene.id === 'space' && arrivedFrom === 'mars') {
-    // leaving Mars behind, the next thing out there is Earth
-    edge = { parent: scene, child: sceneById('orbit'), flip: true };
+  } else if (scene.id === 'space') {
+    // leaving one planet behind, the next thing out there is the other
+    edge = { parent: scene, child: sceneById(BEYOND[arrivedFrom] ?? 'mars'), onward: true };
     pos = target = 0;
   } else return false;
   tuckNote();
@@ -477,6 +511,8 @@ function enterEdge(direction, child = null) {
 function travelTo(place) {
   if (phase !== 'exploring' || swap || (!edge && place === scene)) return;
   if (edge) {                // already on the way somewhere: carry on through whichever end leads there
+    clearTimeout(settleTimer);
+    holdUntil = performance.now() + 1500;
     const inner = edge.child.id, leads = place === edge.child || !!wayIn(place, inner);
     onward = place === edge.child || place === edge.parent ? null : place;
     heading = leads ? 1 : -1;
@@ -486,8 +522,11 @@ function travelTo(place) {
   }
   const inward = !!wayIn(place, scene.id);
   onward = inward || scene.from?.scene === place.id ? null : place;
+  clearTimeout(settleTimer);
+  holdUntil = performance.now() + 1500;      // a trackpad still coasting must not undo the click
   if (soft()) { crossTo(1, place); return; }
   if (!enterEdge(inward ? 1 : -1, place)) return;
+  if (inward && edge.parent.id === 'space') edge.onward = true;
   heading = pos ? -1 : 1;
   target = limit(pos ? 0 : 1);
   settling = true;
@@ -497,14 +536,15 @@ const limit = t => clamp(t, ready(edge.parent) ? 0 : FADE_TO, ready(edge.child) 
 
 // amount is a share of the journey between two places, positive to go in
 function zoomBy(amount) {
-  if (phase !== 'exploring' || ignoring || swap || !amount) return;
+  if (phase !== 'exploring' || ignoring || swap || !amount || (edge && onward)) return;      // a click that leads through other places is always finished
   if (soft() && !edge) {
     softPush = Math.sign(softPush) === Math.sign(amount) ? softPush + amount : amount;
     if (Math.abs(softPush) >= 0.12) crossTo(Math.sign(amount));
     return;
   }
+  if (!edge && amount < 0 && performance.now() < stayUntil) return;      // just landed: scrolling out again mustn't bounce straight back
   if (!enterEdge(Math.sign(amount))) return;
-  if (edge.flip) amount = -amount;
+  if (edge.onward) amount = Math.abs(amount);      // between planets, zooming either way hurries along
   onward = null;
   heading = Math.sign(amount);
   // changing direction, or interrupting a settle, takes effect at once
@@ -521,14 +561,14 @@ function settle() {
   const rest = performance.now() - inputAt;
   if (rest < SETTLE_AFTER - 20) { settleTimer = setTimeout(settle, SETTLE_AFTER - rest); return; }
   // carries on the way they were going, unless they barely moved
-  target = limit(heading > 0 ? (pos > 0.07 ? 1 : 0) : (pos < 0.93 ? 0 : 1));
+  target = limit(edge.onward ? 1 : heading > 0 ? (Math.max(pos, target) > 0.05 ? 1 : 0) : (Math.min(pos, target) < (edge.parent.id === 'space' ? 0.995 : 0.95) ? 0 : 1));
   settling = true;
 }
 
 function stepZoom(dt) {
   if (!edge) return;
   if (settling && target > 0 && target < 1) target = limit(heading > 0 ? 1 : 0);   // was waiting for it to load
-  const pull = settling ? 3.2 : 7, top = settling ? 0.3 : 0.6;
+  const far = edge.parent.id === 'space', pull = settling ? (far ? 4.4 : 3.2) : 7, top = settling ? (far ? 0.42 : 0.3) : 0.6;
   const steps = Math.ceil(dt / 0.008), h = dt / steps;
   for (let i = 0; i < steps; i++) {
     speed += (pull * pull * (target - pos) - 2 * pull * speed) * h;
@@ -544,6 +584,7 @@ function stepZoom(dt) {
 
 function arrive(next) {
   const changed = next !== scene;
+  if (edge?.onward && next === edge.child) stayUntil = performance.now() + 1800;
   if (changed) { arrivedFrom = scene.id; visited.add(next.id); }
   if (changed && edge) { delete cameFrom[next.id]; if (next === edge.parent && next.id !== 'space') cameFrom[next.id] = edge.child; }
   if (changed && edge && next === edge.child) looks[edge.parent.id] = { turn: rad(next.from.turn), tilt: rad(next.from.tilt) };
@@ -554,12 +595,16 @@ function arrive(next) {
   settling = false;
   quietSince = clock;
   say(scene);
-  if (!changed) return;
+  if (!changed) { goOn(); return; }
   if (performance.now() - wheelAt < WHEEL_QUIET || pinching) ignoring = true;
   sharpen();
   settleIn(scene);
-  if (onward && !pinching) { const to = onward; setTimeout(() => { if (onward === to) travelTo(to); }, 60); }
+  // space is never a stop: one push outwards goes all the way from Earth to Mars, or back
+  if (scene.id === 'space' && !onward && enterEdge(-1)) { heading = 1; target = limit(1); settling = true; return; }
+  if (!pinching) goOn();
 }
+
+function goOn() { const to = onward; if (to) setTimeout(() => { if (onward === to) travelTo(to); }, 60); }
 
 // Just arrived: keep what's nearby, look the right way, and say hello.
 function settleIn(s) {
@@ -587,7 +632,7 @@ function say(s) {
 
 function crossTo(direction, child) {
   softPush = 0;
-  const next = direction > 0 ? child ?? nearestChild(scene) : scene.from && sceneById(scene.from.scene);
+  const next = direction > 0 ? child ?? nearestChild(scene) : BEYOND[scene.id] ? sceneById(BEYOND[scene.id]) : scene.from && sceneById(scene.from.scene);
   if (!next || !ready(next) || swap) return;
   takeWay(next, scene);
   tuckNote();
@@ -608,7 +653,7 @@ function zoomByKey(direction) {
   if (soft() && !edge) { crossTo(direction); return; }
   if (!enterEdge(direction)) return;
   onward = null;
-  heading = edge.flip ? -direction : direction;
+  heading = edge.onward ? 1 : direction;
   target = limit(heading > 0 ? 1 : 0);
   settling = true;
 }
@@ -732,6 +777,7 @@ addEventListener('wheel', e => {
   if (e.ctrlKey) dy = -clamp(dy, -25, 25);             // a trackpad pinch
   else dy = clamp(inverted(e) ? dy : -dy, -120, 120);
   const sign = Math.sign(dy);
+  if (t < holdUntil) { wheelAt = t; ignoring = true; ignoredSign = sign; return; }
   // a pause or a change of direction is a new gesture
   if (t - wheelAt > WHEEL_QUIET || (ignoring && ignoredSign && sign !== ignoredSign)) { ignoring = pinching && ignoring; softPush = 0; }
   ignoredSign = sign;

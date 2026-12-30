@@ -98,6 +98,26 @@ export async function makeTroupe(stage, scene) {
   };
   const put = (o, x, y, z, heading = 0) => { o.position.set(x - cx, z - cz, -(y - cy)); o.rotation.y = heading; };
   const target = (id, o, r, lift = 0, when = null) => hits.push({ id, o, r, lift, when });
+  const spot = (turn, tilt, far) => { const a = PI / 2 - rad(turn), e = rad(tilt); return new THREE.Vector3(cos(a) * cos(e), sin(e), -sin(a) * cos(e)).multiplyScalar(far); };
+  // turns a globe so that one place on it faces a direction, with north up
+  const face = (o, lon, lat, to) => {
+    const c = new THREE.Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon)), up = new THREE.Vector3(0, 1, 0), w = to.clone().normalize();
+    const basis = f => { const x = new THREE.Vector3().crossVectors(up, f).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(f, x), f); };
+    o.quaternion.setFromRotationMatrix(basis(w).multiply(basis(c).transpose()));
+  };
+  const globe = (file, id, size, air, strength) => {
+    const picture = file && new THREE.TextureLoader().load(`pictures/${file}.jpg`);
+    if (picture) { picture.colorSpace = THREE.NoColorSpace; picture.anisotropy = 8; picture.wrapS = THREE.RepeatWrapping; }
+    const o = effect(new THREE.SphereGeometry(1, 128, 80), `uniform sampler2D uSkin; uniform float uHot; void main() {
+      vec3 n = normalize(vLocal); vec2 q = vec2(atan(-n.z, n.x) / 6.28318531 + 0.5, asin(n.y) / 3.14159265 + 0.5), a = dFdx(q), b = dFdy(q); a.x = fract(a.x + 0.5) - 0.5; b.x = fract(b.x + 0.5) - 0.5;
+      vec3 v = normalize(cameraPosition - vPlace), w = normalize(vNormal); float rim = 1.0 - max(0.0, dot(v, w)), sun = dot(w, normalize(vec3(-0.718, 0.559, 0.4145)));
+      vec3 c = ${file ? 'textureGrad(uSkin, q, a, b).rgb' : 'vec3(0.62, 0.60, 0.57) * (0.72 + 0.4 * noise(q * vec2(22.0, 11.0)))'} * (0.07 + 1.02 * smoothstep(-0.12, 0.85, sun));
+      c += vec3(${air}) * pow(rim, 3.0) * ${strength} * smoothstep(-0.25, 0.5, sun);
+      c = mix(c, vec3(1.0, 0.80, 0.36), uHot * (0.10 + 0.55 * pow(rim, 2.0)));
+      outColour = vec4(c, 1.0 - smoothstep(0.985, 1.0, rim)); }`, { uSkin: { value: picture }, ...(id ? { uHot: heat(id).value } : { uHot: { value: 0 } }) }, { side: THREE.FrontSide, depthWrite: true });
+    o.scale.setScalar(size); if (id) target(id, o, size * 1.15);
+    return o;
+  };
   const shadow = (o, w, l, dark = 0.5) => { const s = stage.makeShadow(light, dark); s.scale.set(l, 1, w); s.position.y = 0.015; o.add(s); return s; };
 
   // ---- people
@@ -452,6 +472,8 @@ export async function makeTroupe(stage, scene) {
         for (const k of [-110, 0, 110]) { const o = new THREE.Object3D(); o.position.y = k; g.add(o); target('pods', o, 88 * size); }
         steps.push(t => { spin.rotation.y = t * 0.12 * (i % 2 ? 1 : -1); });
       });
+      // Mars, much nearer than it should be, so nobody misses it
+      const mars = globe('mars-globe', 'mars', 175, '0.95, 0.62, 0.42', '0.55'); mars.position.copy(spot(14, 17, 5000)); face(mars, -1.15, 0.12, mars.position.clone().negate());
       // small ships drifting between them
       for (let i = 0; i < 11; i++) {
         const o = get('skiff'), s = d(0, 200), a = [d(-900, 900), d(-150, 900), d(-350, 520)], b = [d(-900, 900), d(-150, 900), d(-350, 520)], c = [d(-300, 300), d(-250, 250), d(-160, 160)], all = d(110, 190);
@@ -495,26 +517,6 @@ export async function makeTroupe(stage, scene) {
     // ---- Mars up close, with Earth and the Moon in the distance
 
     space() {
-      const spot = (turn, tilt, far) => { const a = PI / 2 - rad(turn), e = rad(tilt); return new THREE.Vector3(cos(a) * cos(e), sin(e), -sin(a) * cos(e)).multiplyScalar(far); };
-      // turns a globe so that one place on it faces a direction, with north up
-      const face = (o, lon, lat, to) => {
-        const c = new THREE.Vector3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon)), up = new THREE.Vector3(0, 1, 0), w = to.clone().normalize();
-        const basis = f => { const x = new THREE.Vector3().crossVectors(up, f).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(f, x), f); };
-        o.quaternion.setFromRotationMatrix(basis(w).multiply(basis(c).transpose()));
-      };
-      const globe = (file, id, size, air, strength) => {
-        const picture = file && new THREE.TextureLoader().load(`pictures/${file}.jpg`);
-        if (picture) { picture.colorSpace = THREE.NoColorSpace; picture.anisotropy = 8; picture.wrapS = THREE.RepeatWrapping; }
-        const o = effect(new THREE.SphereGeometry(1, 128, 80), `uniform sampler2D uSkin; uniform float uHot; void main() {
-          vec3 n = normalize(vLocal); vec2 q = vec2(atan(-n.z, n.x) / 6.28318531 + 0.5, asin(n.y) / 3.14159265 + 0.5), a = dFdx(q), b = dFdy(q); a.x = fract(a.x + 0.5) - 0.5; b.x = fract(b.x + 0.5) - 0.5;
-          vec3 v = normalize(cameraPosition - vPlace), w = normalize(vNormal); float rim = 1.0 - max(0.0, dot(v, w)), sun = dot(w, normalize(vec3(-0.718, 0.559, 0.4145)));
-          vec3 c = ${file ? 'textureGrad(uSkin, q, a, b).rgb' : 'vec3(0.62, 0.60, 0.57) * (0.72 + 0.4 * noise(q * vec2(22.0, 11.0)))'} * (0.07 + 1.02 * smoothstep(-0.12, 0.85, sun));
-          c += vec3(${air}) * pow(rim, 3.0) * ${strength} * smoothstep(-0.25, 0.5, sun);
-          c = mix(c, vec3(1.0, 0.80, 0.36), uHot * (0.10 + 0.55 * pow(rim, 2.0)));
-          outColour = vec4(c, 1.0 - smoothstep(0.985, 1.0, rim)); }`, { uSkin: { value: picture }, ...(id ? { uHot: heat(id).value } : { uHot: { value: 0 } }) }, { side: THREE.FrontSide, depthWrite: true });
-        o.scale.setScalar(size); if (id) target(id, o, size * 1.15);
-        return o;
-      };
       const mars = globe('mars-globe', 'globe', 70, '0.95, 0.62, 0.42', '0.55'); mars.position.copy(spot(9, -3, 244)); face(mars, -1.15, 0.12, mars.position.clone().negate());
       const earth = globe('earth', 'earth', 14, '0.30, 0.58, 1.0', '1.1'); earth.position.copy(spot(-20, 7, 400)); face(earth, rad(14), rad(36), new THREE.Vector3(-640, 1070, 3210));
       const moon = globe(null, null, 3.6, '0.0, 0.0, 0.0', '0.0'); moon.position.copy(earth.position).add(new THREE.Vector3(-44, 14, -30));
