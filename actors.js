@@ -550,7 +550,7 @@ export async function makeTroupe(stage, scene) {
       for (let i = 0; i < 1100; i++) { v.set(d(-1, 1), d(-1, 1), d(-1, 1)); if (v.length() > 1) continue; v.normalize(); e1.set(v.y, -v.x, 0.3).cross(v).normalize(); e2.crossVectors(v, e1); const z = 3.2 * d(0.5, 1) ** 2 * (i % 19 ? 1.6 : 3.2), n = at.length / 3; for (const [a, b] of [[-1, 0], [0, -1], [1, 0], [0, 1]]) at.push(...[0, 1, 2].map(k => v.getComponent(k) * 4300 + (e1.getComponent(k) * a + e2.getComponent(k) * b) * z)); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3)); g.setIndex(idx); g.computeVertexNormals();
       const starry = effect(g, 'uniform float uNight; void main() { if (behind(vPlace, 0.0)) discard; outColour = vec4(1.0, 0.96, 0.9, 0.85 * uNight); }', { uNight: { value: 0 } }); starry.frustumCulled = false; starry.renderOrder = 1;
-      steps.push(t => { starry.rotation.z = -t * 0.045; const n = 1; starry.material.uniforms.uNight.value = earth.material.uniforms.uNight.value = n; starry.visible = earth.visible = n > 0.01; });
+      steps.push(t => { starry.rotation.z = -t * 0.045; const n = mood.night || 0; starry.material.uniforms.uNight.value = earth.material.uniforms.uNight.value = n; starry.visible = earth.visible = n > 0.01; });
     },
 
     // ---- the plain of Mars
