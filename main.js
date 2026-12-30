@@ -1,4 +1,4 @@
-import { opening, welcome, nightNote, scenes, sceneById, childrenOf, timesOf, pictureFor } from './scenes.js';
+import { opening, welcome, scenes, sceneById, childrenOf, timesOf, pictureFor } from './scenes.js';
 import { createStage } from './stage.js';
 import { makeTroupe } from './actors.js';
 
@@ -47,8 +47,9 @@ let swap = null;             // { from, to, t } for the reduced motion crossfade
 let time = 'day';            // the visitor's choice
 let weights = { day: 1, sunset: 0, night: 0 };
 let fade = null;             // { from, to, t }
-let nightSeen = false;
-let lift = null;              // the first night, the view drifts up to the stars
+const said = new Set();       // cards that have already opened by themselves
+let lift = null;              // { scene, turn, tilt } while the view drifts towards something
+const cameFrom = {};          // the place just left, by the scene around it: zooming in goes back there
 
 const looks = Object.fromEntries(scenes.map(s => [s.id, { turn: rad(s.start.turn), tilt: rad(s.start.tilt) }]));
 if (innerHeight > innerWidth) looks[opening.reveals].turn = rad(scenes[0].start.tall ?? scenes[0].start.turn);
@@ -105,6 +106,8 @@ function mistNow() {
   const at = swap ? null : edge && pos > MIST_FROM ? pos : null;
   if (at == null) return null;
   const cover = smooth(MIST_FROM, MIST_FULL, at) * (1 - smooth(MIST_THIN, 1, at));
+  const own = edge.child.mist;
+  if (own) return { cover, travel: at, light: own.light, shade: own.shade };
   const blend = key => [0, 1, 2].map(i => Object.keys(MIST).reduce((n, t) => n + MIST[t][key][i] * weights[t], 0));
   return { cover, travel: at, light: blend('light'), shade: blend('shade') };
 }
@@ -114,8 +117,8 @@ function worldOf(s, share = 1) {
   for (const t in weights) { const p = pictureFor(s, t); sum[p] = (sum[p] || 0) + weights[t] * share; }
   return {
     layers: Object.entries(sum).map(([name, weight]) => ({ name, weight })),
-    map: s.map, facing: s.camera.facing, water: s.water, waterToo: s.waterToo, waterSize: s.id === 'london' ? 14 : s.id === 'canal' ? 3 : 2.2,
-    near: { surgeons: 0.0008, london: 2, scifi: 2 }[s.id] ?? 0.08,
+    map: s.map, facing: s.camera.facing, water: s.water, waterToo: s.waterToo, waterSize: { london: 14, canal: 3, dome: 5, station: 1.3 }[s.id] ?? 2.2,
+    near: { surgeons: 0.0008, london: 2, scifi: 2, orbit: 2, mars: 0.1, dome: 0.1 }[s.id] ?? 0.08,
     models: troupes.get(s.id), glow: s === shownScene() ? glow : null,
   };
 }
@@ -162,35 +165,72 @@ function stepBurn(dt) {
   if (performance.now() - wheelAt < WHEEL_QUIET) ignoring = true;
   say(scene);
   sharpen();
+  tend();
   setTimeout(() => openNote(welcome, null), 900);
   if (burnByKeys) setTimeout(() => note.focus(), 1000);
 }
 
 // ---------------------------------------------------------------- time of day
 
+// A card that opens by itself the first time, with the view drifting to what it's about.
+function speak(kind, s, wait) {
+  const it = s.says?.[kind], key = `${s.id} ${kind}`;
+  if (!it || said.has(key)) return;
+  const still = () => scene === s && !edge && !swap && phase === 'exploring' && (kind === 'hello' || time === kind);
+  setTimeout(() => {
+    if (!still() || said.has(key)) return;
+    said.add(key);
+    openNote(it.text, null, !!it.look);
+  }, wait);
+}
+
+function drift(s, to) {
+  if (!to || soft()) { if (to) Object.assign(looks[s.id], Object.fromEntries(Object.entries(to).map(([k, v]) => [k, rad(v)]))); return; }
+  lift = { scene: s, turn: to.turn == null ? null : rad(to.turn), tilt: rad(to.tilt), t: 0 };
+}
+
 function chooseTime(next) {
   if (next === time) return;
   time = next;
+  tend();
   applyTime();
-  if (next === 'night' && !nightSeen && shownScene().id === nightNote.scene) {
-    nightSeen = true;
-    if (shownScene().id === nightNote.scene) lift = rad(13);
-    setTimeout(() => { if (time === 'night' && shownScene().id === nightNote.scene) openNote(nightNote.text, null); }, 4200);
-  }
+  const s = shownScene(), it = s.says?.[next];
+  if (it && !edge && !said.has(`${s.id} ${next}`)) { drift(s, it.look); speak(next, s, it.look ? 4200 : 2100); }
 }
 
-// Crossfades to the chosen time once every picture it needs is there.
+// Crossfades to the chosen time once the picture is there.
 function applyTime() {
-  if (!scenes.every(s => !s.pictures[time] || stage.hasPicture(s.pictures[time]))) return;
+  const s = shownScene();
+  if (s.pictures[time] && !stage.hasPicture(s.pictures[time])) return;
   if (fade ? fade.to === time : weights[time] === 1) return;
   fade = { from: { ...weights }, to: time, t: 0 };
+}
+
+// Keeps the pictures for this place and the ones next to it, and lets go of the rest, so
+// phones don't run out of memory.
+let tending = Promise.resolve();
+function tend() {
+  tending = tending.then(async () => {
+    if (phase === 'loading' || phase === 'opening' || phase === 'burning') return;
+    const s = edge ? (pos >= SWAP ? edge.child : edge.parent) : scene, around = [...childrenOf(s.id), ...(s.from ? [sceneById(s.from.scene)] : [])];
+    if (edge) around.push(edge.parent, edge.child);
+    const want = new Set([pictureFor(s, time), ...around.map(a => pictureFor(a, time)), ...Object.values(s.pictures)]);
+    for (const t in weights) if (weights[t]) want.add(pictureFor(s, t));
+    for (const name of [...stage.pictures.keys()]) if (!want.has(name)) stage.forget(name);
+    for (const name of want) {
+      await stage.loadPicture(name).catch(console.warn);
+      if (shownScene() !== s) break;
+      if (name === s.pictures[time]) applyTime();
+    }
+    if (shownScene() !== s) tend();
+  });
 }
 
 function stepFade(dt) {
   if (!fade) return;
   fade.t = Math.min(1, fade.t + dt / FADE);
   for (const t in weights) weights[t] = mix(fade.from[t], t === fade.to ? 1 : 0, ease(fade.t));
-  if (fade.t === 1) { fade = null; sharpen(); }
+  if (fade.t === 1) { fade = null; sharpen(); tend(); }
 }
 
 function showTimes() {
@@ -242,9 +282,10 @@ function touchThing(thing, x, y) {
   else openNote(thing.note, { x, y });
 }
 
-function openNote(text, at) {
+function openNote(text, at, low = false) {
   noteText.textContent = text;
   note.classList.toggle('middle', !at);
+  note.classList.toggle('low', low);
   note.style.left = note.style.top = '';
   note.classList.add('shown');
   note.inert = false;
@@ -279,6 +320,7 @@ let softPush = 0;
 
 // The way in that is closest to where the visitor is looking.
 function nearestChild(s) {
+  if (cameFrom[s.id]) return cameFrom[s.id];
   const v = looks[s.id], away = c => Math.hypot(turnTo(v.turn, rad(c.from.turn)) - v.turn, v.tilt - rad(c.from.tilt));
   return childrenOf(s.id).sort((a, b) => away(a) - away(b))[0];
 }
@@ -363,6 +405,7 @@ function stepZoom(dt) {
 
 function arrive(next) {
   const changed = next !== scene;
+  if (changed && edge) { delete cameFrom[next.id]; if (next === edge.parent) cameFrom[next.id] = edge.child; }
   if (changed && edge && next === edge.child) looks[edge.parent.id] = { turn: rad(next.from.turn), tilt: rad(next.from.tilt) };
   if (changed && edge && next === edge.parent) looks[edge.child.id] = { turn: rad(edge.child.start.turn), tilt: rad(edge.child.start.tilt) };
   scene = next;
@@ -374,6 +417,15 @@ function arrive(next) {
   if (!changed) return;
   if (performance.now() - wheelAt < WHEEL_QUIET || pinching) ignoring = true;
   sharpen();
+  settleIn(scene);
+}
+
+// Just arrived: keep what's nearby, look the right way, and say hello.
+function settleIn(s) {
+  tend();
+  if (s.id === 'mars' && !(time === 'night' && said.has('mars night'))) drift(s, s.start);
+  speak('hello', s, 1200);
+  if (time !== 'day' && s.says?.[time] && (said.has(`${s.id} hello`) || !s.says.hello)) { drift(s, s.says[time].look); speak(time, s, 4200); }
 }
 
 // The large version of what is in view, once the visitor has come to rest.
@@ -390,7 +442,7 @@ function say(s) {
   list.replaceChildren();
   const add = (label, act) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', act); list.append(b); };
   for (const t of Object.values(s.touch || {})) if (t.note) { const p = document.createElement('p'); p.textContent = t.note; list.append(p); }
-  for (const c of childrenOf(s.id)) add(`Go to the ${c.id}`, () => travelTo(c));
+  for (const c of childrenOf(s.id)) add(`Go to the ${c.label || c.id}`, () => travelTo(c));
   if (s.from) add('Go back', () => zoomByKey(-1));
 }
 
@@ -407,7 +459,7 @@ function stepSwap(dt) {
   if (!swap) return;
   swap.t = Math.min(1, swap.t + dt / (SOFT_FADE * 1.4));
   if (swap.t >= 0.5 && scene !== swap.to) { scene = swap.to; quietSince = clock; say(scene); }
-  if (swap.t === 1) { swap = null; sharpen(); }
+  if (swap.t === 1) { const { from, to } = swap; swap = null; delete cameFrom[to.id]; if (from.from?.scene === to.id) cameFrom[to.id] = from; sharpen(); settleIn(scene); }
 }
 
 function zoomByKey(direction) {
@@ -432,10 +484,15 @@ function lookBy(dx, dy) {
 const canLook = () => (phase === 'exploring' && !swap && !(edge && pos > 0.02 && !onChildSide())) || phase === 'opening';
 
 function stepSpin(dt) {
-  if (lift != null) {
-    const v = looks[nightNote.scene];
-    if (dragging || edge || swap || v.tilt > lift - 0.01) lift = null;
-    else v.tilt += Math.min((lift - v.tilt) * (1 - Math.exp(-1.6 * dt)), 0.22 * dt);
+  if (lift) {
+    const v = looks[lift.scene.id];
+    lift.t += dt;
+    if (dragging || edge || swap || scene !== lift.scene || lift.t > 9) lift = null;
+    else {
+      const k = 1 - Math.exp(-1.5 * dt * smooth(0, 1.2, lift.t)), most = 0.26 * dt;
+      if (lift.turn != null) v.turn += clamp((turnTo(v.turn, lift.turn) - v.turn) * k, -most, most);
+      v.tilt += clamp((lift.tilt - v.tilt) * k, -most, most);
+    }
   }
   if (dragging || (!spin.turn && !spin.tilt)) return;
   if (!canLook()) { spin.turn = spin.tilt = 0; return; }
@@ -487,6 +544,7 @@ addEventListener('pointermove', e => {
     if (!dragging && Math.hypot(p.x - p.startX, p.y - p.startY) < 7) return;
     if (!dragging) closeNote();
     dragging = dragged = true;
+    delete cameFrom[scene.id];
     lookBy(dx, dy);
     spin.turn = mix(spin.turn, dx / dt, 0.35);
     spin.tilt = mix(spin.tilt, dy / dt, 0.35);
@@ -562,7 +620,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') closeNote();
   else if (phase === 'opening' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) startBurn(stage.width / 2, stage.height / 2, true); }
   else if (['+', '=', '-', '_'].includes(e.key)) { e.preventDefault(); if (!e.repeat) zoomByKey(e.key === '+' || e.key === '=' ? 1 : -1); }
-  else if (e.key.startsWith('Arrow') && canLook()) { e.preventDefault(); spin.turn += { ArrowLeft: 260, ArrowRight: -260 }[e.key] || 0; spin.tilt += { ArrowUp: 200, ArrowDown: -200 }[e.key] || 0; }
+  else if (e.key.startsWith('Arrow') && canLook()) { e.preventDefault(); lift = null; delete cameFrom[scene.id]; spin.turn += { ArrowLeft: 260, ArrowRight: -260 }[e.key] || 0; spin.tilt += { ArrowUp: 200, ArrowDown: -200 }[e.key] || 0; }
 });
 
 times.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { closeNote(); chooseTime(b.dataset.time); } });
@@ -572,7 +630,7 @@ addEventListener('resize', () => stage?.resize());
 // ---------------------------------------------------------------- loading
 
 async function prepare(s) {
-  await Promise.all([stage.loadMap(s.map), ...Object.values(s.pictures).slice(0, 1).map(p => stage.loadPicture(p))]);
+  await stage.loadMap(s.map);
   if (!troupes.has(s.id)) troupes.set(s.id, await makeTroupe(stage, s));
 }
 
@@ -589,18 +647,16 @@ function plain() {
   const made = await createStage(stageEl);
   if (!made) { plain(); return; }
   stage = made;
-  if (location.hostname === 'localhost') window.stage3000 = { stage, jump(id) { scene = sceneById(id); edge = null; phase = 'exploring'; burnButton.remove(); prompt.classList.remove('shown'); }, get state() { return { scene: scene.id, phase, pos, target, edge: !!edge, time, hover, weights }; }, look(turn, tilt) { looks[scene.id] = { turn: rad(turn), tilt: rad(tilt) }; }, set clock(v) { clock = v; }, scenes, troupes, weights };
+  if (location.hostname === 'localhost') window.stage3000 = { stage, tend, thing: thingAt, jump(id) { scene = sceneById(id); edge = null; phase = 'exploring'; burnButton.remove(); prompt.classList.remove('shown'); tend(); }, get state() { return { scene: scene.id, phase, pos, target, edge: !!edge, time, hover, weights }; }, look(turn, tilt) { looks[scene.id] = { turn: rad(turn), tilt: rad(tilt) }; }, set clock(v) { clock = v; }, scenes, troupes, weights };
   await Promise.all([stage.loadPicture(opening.pictures.day), stage.loadMap(opening.map)]);
   tick();
   stage.show();
   troupes.set(opening.id, await makeTroupe(stage, opening));
-  await prepare(scene);
+  await Promise.all([prepare(scene), stage.loadPicture(pictureFor(scene, 'day'))]);
   phase = 'opening';
   prompt.textContent = byTouch.matches ? opening.prompt.touch : opening.prompt.mouse;
   prompt.classList.add('shown');
   burnButton.disabled = false;
   stage.sharpen([opening.pictures.day, pictureFor(scene, 'day')]);
   for (const s of scenes.slice(1)) await prepare(s).catch(console.warn);
-  for (const s of scenes) for (const p of Object.values(s.pictures)) await stage.loadPicture(p).catch(console.warn);
-  applyTime();
 })();

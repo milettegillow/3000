@@ -8,6 +8,10 @@
 // touch   things that glow gold, by their number in the scene's touch map (maps/NAME-touch.png)
 //         note opens a card, go travels to another scene, times limits it to some times of day
 // water   the number in the touch map that ripples
+// says    cards that open by themselves, once each: hello on arriving, sunset and night when that
+//         time of day is chosen; look turns the visitor towards what the card is about
+// label   the name read out by screen readers
+// mist    the colours of the cloud on the way in, light and shade
 
 export const opening = {
   id: 'scifi',
@@ -20,11 +24,6 @@ export const opening = {
 
 export const welcome = 'When most people imagine the future, they picture metal and technology everywhere. In mine, technology disappears. The world looks and feels more like nature and magic, closer to fantasy than science fiction.';
 
-export const nightNote = {
-  scene: 'london',
-  text: 'London\u2019s population has stabilised at roughly 12 million people. AI and robots do most of the work and don\u2019t need the lights on, so there\u2019s far less light pollution and you can see the stars.',
-};
-
 export const scenes = [
   {
     id: 'london',
@@ -33,7 +32,8 @@ export const scenes = [
     map: 'london',
     camera: { at: [-345, -300, 205], facing: 29.84 },
     start: { turn: -4, tilt: -13 },
-    from: null,
+    from: { scene: 'orbit', turn: 9, tilt: -6 },
+    says: { night: { text: 'London\u2019s population has stabilised at roughly 12 million people. AI and robots do most of the work and don\u2019t need the lights on, so there\u2019s far less light pollution and you can see the stars.', look: { tilt: 13 } } },
     water: 2,
     waterToo: 3,
     touch: {
@@ -102,6 +102,91 @@ export const scenes = [
     from: { scene: 'hospital', turn: -167, tilt: -22 },
     touch: {
       surgeons: { note: 'Your surgeons are the size of a sesame seed. They never get tired or distracted, and they don\u2019t need an incision larger than a freckle.' },
+    },
+  },
+  {
+    id: 'orbit',
+    alt: 'Earth from space, with dozens of garden rings turning slowly around it. The nearest is a wooden wheel with a glass roof and a garden running all the way round inside.',
+    pictures: { day: 'orbit' },
+    map: 'orbit',
+    more: 'worlds',
+    camera: { at: [0, -760, 250], facing: 90 },
+    start: { turn: 0, tilt: -3 },
+    from: { scene: 'mars', turn: 27.5, tilt: 23 },
+    mist: { light: [0.20, 0.17, 0.24], shade: [0.03, 0.03, 0.07] },
+    says: { hello: { text: 'It took centuries, but the climate settled. We stopped burning fuel, took the carbon back out of the air, and learned to live with higher seas.' } },
+    touch: {
+      1: { go: 'london' },
+      2: { note: 'These pods are small villages. People first came to work in the hotels nearby, and some of them decided to stay.' },
+      ring: { go: 'station' },
+      rings: { note: 'There are hundreds of rings around Earth. They started as hotels, then the staff moved in, and now anyone can buy a home on one.' },
+    },
+  },
+  {
+    id: 'station',
+    label: 'garden ring',
+    alt: 'Inside a garden ring in space. The floor curves up ahead and behind, with a stream down the middle, terraces of arched rooms on both sides and woven rooms hanging from the glass roof.',
+    pictures: { day: 'station' },
+    map: 'station',
+    more: 'worlds',
+    camera: { at: [0, -2.6, 2.25], facing: 0 },
+    start: { turn: 0, tilt: 9 },
+    from: { scene: 'orbit', turn: -25, tilt: 6 },
+    mist: { light: [0.96, 0.80, 0.60], shade: [0.42, 0.27, 0.17] },
+    water: 5,
+    touch: {
+      1: { note: 'The buildings go all the way from the floor to the roof, so they hold the ring together. If something goes wrong, any section can be sealed off.' },
+      2: { note: 'The hanging nests are the hotel\u2019s best rooms. You weigh a little less up there, so people say it\u2019s the best sleep of their lives.' },
+      3: { note: 'Soil is heavy, so most plants up here hang, climb or grow in bowls. They clean the air and water too.' },
+      4: { note: 'The ring turns nearly twice a minute, which presses you to the floor like gravity does. It gets weaker as you climb, and in the garden at the centre you float.' },
+    },
+  },
+  {
+    id: 'mars',
+    alt: 'The plain of Mars under a dusty orange sky. Tall glass bells full of trees and slender towers stand on the red sand, joined by covered walkways.',
+    pictures: { day: 'mars-day', sunset: 'mars-sunset', night: 'mars-night' },
+    map: 'mars',
+    more: 'worlds',
+    camera: { at: [0, 0, 11.139], facing: 90 },
+    ground: 'mars-ground',
+    start: { turn: 4, tilt: 5 },
+    earth: [62.5, 23],
+    from: null,
+    says: {
+      hello: { text: 'People live on Mars too. A day here is about 40 minutes longer than on Earth, but a year lasts 687 days, so your birthday comes round about half as often.' },
+      sunset: { text: 'Sunsets on Mars are blue. The dust that turns the sky orange all day lets blue light through around the sun.', look: { turn: 27, tilt: 7 } },
+      night: { text: 'That bright blue star is Earth, with the Moon beside it. A message home takes between 3 and 22 minutes to arrive, so nobody makes phone calls.', look: { turn: 25, tilt: 18 } },
+    },
+    touch: {
+      1: { note: 'The air outside is far too thin to breathe, and the average temperature is about \u221255\u00b0C. The glass holds in the air and the warmth.' },
+      2: { go: 'dome' },
+      3: { note: 'Every walkway has doors that can close. If something goes wrong in one bell, it\u2019s sealed off and everyone walks next door.' },
+      4: { note: 'Mars had rivers and lakes more than 3 billion years ago. In 2024, a rover found spots like these on a rock in an old riverbed, and scientists said they could have been left by living things.' },
+      5: { note: 'Mars has two small moons, and neither of them is round. This one, Phobos, goes round the planet three times a day.' },
+      people: { note: 'On a summer afternoon the ground can reach 20\u00b0C, but the same night it can drop below \u221270\u00b0C. Suits stay by the door, because the dust is toxic.' },
+      earth: { go: 'orbit' },
+    },
+  },
+  {
+    id: 'dome',
+    label: 'largest bell',
+    alt: 'Inside the largest glass bell on Mars. Terraces of red rock and gardens step down to a lake, with very tall, slender towers on an island in the middle.',
+    pictures: { day: 'dome-day', sunset: 'dome-sunset', night: 'dome-night' },
+    map: 'dome',
+    more: 'worlds',
+    camera: { at: [0, -135.45, 32.198], facing: 90 },
+    ground: 'dome-ground',
+    start: { turn: 0, tilt: -3 },
+    from: { scene: 'mars', turn: -10, tilt: 9 },
+    mist: { light: [0.93, 0.72, 0.52], shade: [0.55, 0.30, 0.18] },
+    water: 4,
+    touch: {
+      1: { note: 'Everything on Mars is run from these towers: the air, the water, the power, and the doors between the bells.' },
+      2: { note: 'Gravity on Mars is 38% of Earth\u2019s. Trees grow much taller, buildings can be far more slender, and everyone walks with a bounce.' },
+      3: { note: 'Mars has no magnetic field to protect it from radiation, so the bedrooms are set deep into the rock.' },
+      4: { note: 'The water comes from ice buried under the ground. Every drop is cleaned and used again.' },
+      people: { note: 'For a long time, nobody knew what low gravity would do to children\u2019s bones. Families still spend part of every week in a spinning room that feels like Earth.' },
+      flyers: { note: 'You weigh so little here that you can strap on a pair of wings and fly.' },
     },
   },
 ];

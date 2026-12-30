@@ -381,7 +381,9 @@ class Stage {
     this.blank.needsUpdate = true;
     this.none = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.none.needsUpdate = true;
-    this.models = new Promise((done, fail) => new GLTFLoader().load('models/actors.glb', g => done(g.scene), undefined, fail));
+    const kits = {};
+    this.loadModels = name => (kits[name] ??= new Promise((done, fail) => new GLTFLoader().load(`models/${name}.glb`, g => done(g.scene), undefined, fail)));
+    this.models = this.loadModels('actors');
 
     const flat = { depthTest: false, depthWrite: false, glslVersion: THREE.GLSL3 };
     this.lens = new THREE.PerspectiveCamera(60, 1, 0.002, 9000);

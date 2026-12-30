@@ -150,6 +150,12 @@ button:focus-visible { outline: 3px solid #f3c14b; }
   font-size: 24px;
   transform: translate(-50%, -50%);
 }
+/* low down, so it doesn't cover the sky it's about */
+#note.middle.low {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 112px);
+  transform: translateX(-50%);
+}
 @media (max-width: 560px) {
   #prompt { width: calc(100vw - 32px); padding: 16px 20px; font-size: 20px; }
   #note.middle { padding: 26px; font-size: 20px; }

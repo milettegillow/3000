@@ -1,6 +1,6 @@
 # The year 3000
 
-My vision of London in the year 3000, live at [3000.milettegillow.com](https://3000.milettegillow.com).
+My vision of the year 3000, from London to space and Mars, live at [3000.milettegillow.com](https://3000.milettegillow.com).
 
 Plain HTML, CSS and JavaScript modules with no build step. To run it, serve this folder (`python3 -m http.server`) and open the address it prints.
 
